@@ -1,0 +1,28 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="AppBgBrush" Color="#F1F5F9"/>
+    <SolidColorBrush x:Key="SidebarBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardHeaderBgBrush" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="InputBgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="InputHoverBgBrush" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="BorderBrushSubtle" Color="#CBD5E1"/>
+    <SolidColorBrush x:Key="BorderBrushFocus" Color="#2563EB"/>
+
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569"/>
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B"/>
+
+    <SolidColorBrush x:Key="AccentBrush" Color="#2563EB"/>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8"/>
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#DBEAFE"/>
+
+    <SolidColorBrush x:Key="DangerBrush" Color="#DC2626"/>
+    <SolidColorBrush x:Key="DangerHoverBrush" Color="#B91C1C"/>
+    <SolidColorBrush x:Key="DangerSoftBrush" Color="#FEE2E2"/>
+
+    <SolidColorBrush x:Key="SuccessBrush" Color="#059669"/>
+    <SolidColorBrush x:Key="RowHoverBrush" Color="#F1F5F9"/>
+    <SolidColorBrush x:Key="RowSelectedBrush" Color="#DBEAFE"/>
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#CBD5E1"/>
+</ResourceDictionary>

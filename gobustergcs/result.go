@@ -2,6 +2,7 @@ package gobustergcs
 
 import (
 	"bytes"
+	"fmt"
 
 	"github.com/fatih/color"
 )
@@ -13,6 +14,15 @@ type Result struct {
 	Found      bool
 	BucketName string
 	Status     string
+}
+
+// ToStructured returns a structured representation for JSON output
+func (r Result) ToStructured() map[string]any {
+	return map[string]any{
+		"bucket": r.BucketName,
+		"url":    fmt.Sprintf("https://storage.googleapis.com/storage/v1/b/%s/o", r.BucketName),
+		"status": r.Status,
+	}
 }
 
 // ResultToString converts the Result to its textual representation

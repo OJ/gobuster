@@ -43,13 +43,15 @@ func New(globalopts *libgobuster.Options, opts *OptionsS3, logger *libgobuster.L
 	}
 
 	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:           opts.Proxy,
-		Timeout:         opts.Timeout,
-		UserAgent:       opts.UserAgent,
-		NoTLSValidation: opts.NoTLSValidation,
-		RetryOnTimeout:  opts.RetryOnTimeout,
-		RetryAttempts:   opts.RetryAttempts,
-		TLSCertificate:  opts.TLSCertificate,
+		Proxy:            opts.Proxy,
+		Timeout:          opts.Timeout,
+		UserAgent:        opts.UserAgent,
+		NoTLSValidation:  opts.NoTLSValidation,
+		RetryOnTimeout:   opts.RetryOnTimeout,
+		RetryAttempts:    opts.RetryAttempts,
+		TLSCertificate:   opts.TLSCertificate,
+		TLSRenegotiation: opts.TLSRenegotiation,
+		LocalAddr:        opts.LocalAddr,
 	}
 
 	httpOpts := libgobuster.HTTPOptions{
@@ -142,8 +144,7 @@ func (s *GobusterS3) ProcessWord(ctx context.Context, word string, progress *lib
 	// looks like 404 and 400 are the only negative status codes
 	found := false
 	switch statusCode {
-	case http.StatusBadRequest:
-	case http.StatusNotFound:
+	case http.StatusBadRequest, http.StatusNotFound:
 		found = false
 	case http.StatusOK:
 		// listing enabled

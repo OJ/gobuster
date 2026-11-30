@@ -160,6 +160,7 @@ func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) erro
 			Level:   libgobuster.LevelWarn,
 			Message: fmt.Sprintf("PreRun failed with error: %s. Continuing because force is set.", retErr),
 		}
+		return nil
 	}
 
 	if d.options.ExcludeLengthParsed.Contains(int(wildcardLength)) {
@@ -167,17 +168,29 @@ func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) erro
 		return nil
 	}
 
+	var wildcardErr *WildcardError
 	switch {
 	case d.options.StatusCodesBlacklistParsed.Length() > 0:
 		if !d.options.StatusCodesBlacklistParsed.Contains(wildcardResp) {
-			return &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")}
+			wildcardErr = &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")}
 		}
 	case d.options.StatusCodesParsed.Length() > 0:
 		if d.options.StatusCodesParsed.Contains(wildcardResp) {
-			return &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")}
+			wildcardErr = &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")}
 		}
 	default:
 		return errors.New("StatusCodes and StatusCodesBlacklist are both not set which should not happen")
+	}
+
+	if wildcardErr != nil {
+		if d.options.Force {
+			pr.MessageChan <- libgobuster.Message{
+				Level:   libgobuster.LevelWarn,
+				Message: fmt.Sprintf("Wildcard check failed: %s. Continuing because force is set.", wildcardErr),
+			}
+			return nil
+		}
+		return wildcardErr
 	}
 
 	return nil
@@ -305,6 +318,8 @@ func (d *GobusterDir) ProcessWord(ctx context.Context, word string, progress *li
 
 			r := Result{
 				Path:       path,
+				RawPath:    entity,
+				FullURL:    url.String(),
 				Header:     header,
 				StatusCode: -1,
 				Size:       -1,

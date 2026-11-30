@@ -30,9 +30,9 @@ func BasicHTTPOptions() []cli.Flag {
 		&cli.BoolFlag{Name: "no-tls-validation", Aliases: []string{"k"}, Value: false, Usage: "Skip TLS certificate verification"},
 		&cli.BoolFlag{Name: "retry", Value: false, Usage: "Should retry on request timeout"},
 		&cli.IntFlag{Name: "retry-attempts", Aliases: []string{"ra"}, Value: 3, Usage: "Times to retry on request timeout"},
-		&cli.StringFlag{Name: "client-cert-pem", Aliases: []string{"ccp"}, Usage: "public key in PEM format for optional TLS client certificates]"},
+		&cli.StringFlag{Name: "client-cert-pem", Aliases: []string{"ccp"}, Usage: "public key in PEM format for optional TLS client certificates"},
 		&cli.StringFlag{Name: "client-cert-pem-key", Aliases: []string{"ccpk"}, Usage: "private key in PEM format for optional TLS client certificates (this key needs to have no password)"},
-		&cli.StringFlag{Name: "client-cert-p12", Aliases: []string{"ccp12"}, Usage: "a p12 file to use for options TLS client certificates"},
+		&cli.StringFlag{Name: "client-cert-p12", Aliases: []string{"ccp12"}, Usage: "a p12 file to use for optional TLS client certificates"},
 		&cli.StringFlag{Name: "client-cert-p12-password", Aliases: []string{"ccp12p"}, Usage: "the password to the p12 file"},
 		&cli.BoolFlag{Name: "tls-renegotiation", Value: false, Usage: "Enable TLS renegotiation"},
 		&cli.StringFlag{Name: "interface", Aliases: []string{"iface"}, Usage: "specify network interface to use. Can't be used with local-ip"},
@@ -77,12 +77,17 @@ func ParseBasicHTTPOptions(c *cli.Context) (libgobuster.BasicHTTPOptions, error)
 		if err != nil {
 			return opts, fmt.Errorf("could not read p12 %s: %w", p12File, err)
 		}
-		privKey, pubKey, _, err := pkcs12.DecodeChain(p12Content, p12Pass)
+		privKey, pubKey, caCerts, err := pkcs12.DecodeChain(p12Content, p12Pass)
 		if err != nil {
 			return opts, fmt.Errorf("could not load P12: %w", err)
 		}
+		certChain := make([][]byte, 0, 1+len(caCerts))
+		certChain = append(certChain, pubKey.Raw)
+		for _, ca := range caCerts {
+			certChain = append(certChain, ca.Raw)
+		}
 		opts.TLSCertificate = &tls.Certificate{
-			Certificate: [][]byte{pubKey.Raw},
+			Certificate: certChain,
 			PrivateKey:  privKey,
 		}
 	}
@@ -103,17 +108,11 @@ func ParseBasicHTTPOptions(c *cli.Context) (libgobuster.BasicHTTPOptions, error)
 		}
 		opts.LocalAddr = a
 	case localIP != "":
-		if !strings.Contains(localIP, ":") {
-			localIP = fmt.Sprintf("%s:0", localIP)
-		}
-		a, err := net.ResolveIPAddr("ip", localIP)
+		a, err := parseLocalIP(localIP)
 		if err != nil {
 			return opts, err
 		}
-		localTCPAddr := net.TCPAddr{
-			IP: a.IP,
-		}
-		opts.LocalAddr = &localTCPAddr
+		opts.LocalAddr = a
 	}
 
 	return opts, nil
@@ -129,7 +128,7 @@ func CommonHTTPOptions() []cli.Flag {
 		&cli.BoolFlag{Name: "follow-redirect", Aliases: []string{"r"}, Value: false, Usage: "Follow redirects"},
 		&cli.StringSliceFlag{Name: "headers", Aliases: []string{"H"}, Usage: "Specify HTTP headers, -H 'Header1: val1' -H 'Header2: val2'"},
 		&cli.BoolFlag{Name: "no-canonicalize-headers", Aliases: []string{"nch"}, Value: false, Usage: "Do not canonicalize HTTP header names. If set header names are sent as is"},
-		&cli.StringFlag{Name: "method", Aliases: []string{"m"}, Value: "GET", Usage: "the password to the p12 file"},
+		&cli.StringFlag{Name: "method", Aliases: []string{"m"}, Value: "GET", Usage: "Use the following HTTP method"},
 	}...)
 	flags = append(flags, BasicHTTPOptions()...)
 	return flags
@@ -225,6 +224,7 @@ func GlobalOptions() []cli.Flag {
 		&cli.StringFlag{Name: "pattern", Aliases: []string{"p"}, Usage: "File containing replacement patterns"},
 		&cli.StringFlag{Name: "discover-pattern", Aliases: []string{"pd"}, Usage: "File containing replacement patterns applied to successful guesses"},
 		&cli.BoolFlag{Name: "no-color", Aliases: []string{"nc"}, Value: false, Usage: "Disable color output"},
+		&cli.BoolFlag{Name: "json", Value: false, Usage: "Output results, progress, and events as newline-delimited JSON (NDJSON)"},
 		&cli.BoolFlag{Name: "debug", Value: false, Usage: "enable debug output"},
 	}
 }
@@ -241,6 +241,9 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 	opts.Delay = c.Duration("delay")
 	opts.Threads = c.Int("threads")
+	if opts.Threads <= 0 {
+		return opts, errors.New("threads must be greater than 0")
+	}
 	opts.WordlistOffset = c.Int("wordlist-offset")
 	if opts.Wordlist == "-" && opts.WordlistOffset > 0 {
 		return opts, errors.New("wordlist-offset is not supported when reading from STDIN")
@@ -252,6 +255,7 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 	opts.Quiet = c.Bool("quiet")
 	opts.NoProgress = c.Bool("no-progress")
 	opts.NoError = c.Bool("no-error")
+	opts.JSONOutput = c.Bool("json")
 	opts.PatternFile = c.String("pattern")
 	if opts.PatternFile != "" {
 		if _, err := os.Stat(opts.PatternFile); os.IsNotExist(err) {
@@ -265,7 +269,9 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 		scanner := bufio.NewScanner(patternFile)
 		for scanner.Scan() {
-			opts.Patterns = append(opts.Patterns, scanner.Text())
+			if line := strings.TrimSpace(scanner.Text()); line != "" {
+				opts.Patterns = append(opts.Patterns, line)
+			}
 		}
 		if err := scanner.Err(); err != nil {
 			return opts, fmt.Errorf("could not read pattern file %q: %w", opts.PatternFile, err)
@@ -274,7 +280,7 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 	opts.DiscoverPatternFile = c.String("discover-pattern")
 	if opts.DiscoverPatternFile != "" {
-		if _, err := os.Stat(opts.PatternFile); os.IsNotExist(err) {
+		if _, err := os.Stat(opts.DiscoverPatternFile); os.IsNotExist(err) {
 			return opts, fmt.Errorf("discover pattern file %q does not exist: %w", opts.DiscoverPatternFile, err)
 		}
 		discoverPatternFile, err := os.Open(opts.DiscoverPatternFile)
@@ -285,19 +291,55 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 		scanner := bufio.NewScanner(discoverPatternFile)
 		for scanner.Scan() {
-			opts.DiscoverPatterns = append(opts.DiscoverPatterns, scanner.Text())
+			if line := strings.TrimSpace(scanner.Text()); line != "" {
+				opts.DiscoverPatterns = append(opts.DiscoverPatterns, line)
+			}
 		}
 		if err := scanner.Err(); err != nil {
 			return opts, fmt.Errorf("could not read discover pattern file %q: %w", opts.DiscoverPatternFile, err)
 		}
 	}
 
-	if c.Bool("no-color") {
+	if c.Bool("no-color") || opts.JSONOutput {
 		color.NoColor = true
 	}
 
 	opts.Debug = c.Bool("debug")
 	return opts, nil
+}
+
+func parseLocalIP(localIP string) (*net.TCPAddr, error) {
+	// Direct IP literal (IPv4 or IPv6 without brackets/port)
+	if ip := net.ParseIP(localIP); ip != nil {
+		return &net.TCPAddr{IP: ip}, nil
+	}
+
+	// Host:port or [IPv6]:port
+	if host, portStr, err := net.SplitHostPort(localIP); err == nil {
+		port := 0
+		if portStr != "" {
+			p, err := strconv.Atoi(portStr)
+			if err != nil || p < 0 || p > 65535 {
+				return nil, fmt.Errorf("invalid port in local-ip %q", localIP)
+			}
+			port = p
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			return &net.TCPAddr{IP: ip, Port: port}, nil
+		}
+		a, err := net.ResolveIPAddr("ip", host)
+		if err != nil {
+			return nil, fmt.Errorf("could not resolve local-ip %q: %w", localIP, err)
+		}
+		return &net.TCPAddr{IP: a.IP, Port: port}, nil
+	}
+
+	// Fallback hostname resolution
+	a, err := net.ResolveIPAddr("ip", localIP)
+	if err != nil {
+		return nil, fmt.Errorf("could not resolve local-ip %q: %w", localIP, err)
+	}
+	return &net.TCPAddr{IP: a.IP}, nil
 }
 
 func getLocalAddrFromInterface(iface string) (*net.TCPAddr, error) {

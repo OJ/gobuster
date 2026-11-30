@@ -3,7 +3,6 @@ package dns
 import (
 	"errors"
 	"fmt"
-	"runtime"
 	"time"
 
 	internalcli "github.com/OJ/gobuster/v3/cli"
@@ -47,10 +46,6 @@ func run(c *cli.Context) error {
 	pluginOpts.NoFQDN = c.Bool("no-fqdn")
 	pluginOpts.Resolver = c.String("resolver")
 	pluginOpts.Protocol = c.String("protocol")
-
-	if pluginOpts.Resolver != "" && runtime.GOOS == "windows" {
-		return errors.New("currently can not set custom dns resolver on windows. See https://golang.org/pkg/net/#hdr-Name_Resolution")
-	}
 
 	if pluginOpts.Protocol != "udp" && pluginOpts.Protocol != "tcp" {
 		return errors.New("protocol must be either 'udp' or 'tcp'")

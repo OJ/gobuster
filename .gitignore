@@ -30,3 +30,7 @@ config.json
 gobuster
 *.txt
 dist/
+
+# .NET WPF GUI build artifacts
+gui/**/bin/
+gui/**/obj/

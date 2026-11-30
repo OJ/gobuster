@@ -2,7 +2,7 @@ package tftp
 
 import (
 	"fmt"
-	"strings"
+	"net"
 	"time"
 
 	internalcli "github.com/OJ/gobuster/v3/cli"
@@ -35,8 +35,8 @@ func run(c *cli.Context) error {
 	pluginOpts := gobustertftp.NewOptions()
 
 	pluginOpts.Server = c.String("server")
-	if !strings.Contains(pluginOpts.Server, ":") {
-		pluginOpts.Server = fmt.Sprintf("%s:69", pluginOpts.Server)
+	if _, _, err := net.SplitHostPort(pluginOpts.Server); err != nil {
+		pluginOpts.Server = net.JoinHostPort(pluginOpts.Server, "69")
 	}
 
 	pluginOpts.Timeout = c.Duration("timeout")

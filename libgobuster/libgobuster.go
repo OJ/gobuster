@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -45,6 +46,12 @@ type Wordlist struct {
 
 // NewGobuster returns a new Gobuster object
 func NewGobuster(opts *Options, plugin GobusterPlugin, logger *Logger) (*Gobuster, error) {
+	if opts == nil {
+		return nil, errors.New("options must not be nil")
+	}
+	if opts.Threads <= 0 {
+		return nil, errors.New("threads must be greater than 0")
+	}
 	var g Gobuster
 	g.Opts = opts
 	g.plugin = plugin
@@ -120,8 +127,9 @@ func (g *Gobuster) feeder(ctx context.Context, guessChan chan<- *Guess, words []
 	feed(ctx, guessChan, words, discoverOnSuccess)
 }
 
-func (g *Gobuster) feedWordlist(ctx context.Context, guessChan chan<- *Guess, wordlist *Wordlist, wg *sync.WaitGroup) {
+func (g *Gobuster) feedWordlist(ctx context.Context, guessChan chan<- *Guess, wordlist *Wordlist, wg *sync.WaitGroup, done *atomic.Bool) {
 	defer wg.Done()
+	defer done.Store(true)
 
 	for wordlist.scanner.Scan() {
 		// Prioritize stopping when the context is done
@@ -181,9 +189,13 @@ func (g *Gobuster) getWordlist(wordlist io.ReadSeeker) (*Wordlist, error) {
 		guessesPerLine = 1 + g.plugin.AdditionalWordsLen()
 	}
 
+	const maxScannerTokenSize = 1024 * 1024
+
 	if g.Opts.Wordlist == "-" {
 		// Read directly from stdin
-		return &Wordlist{scanner: bufio.NewScanner(os.Stdin), guessesPerLine: guessesPerLine, isStream: true}, nil
+		stdinScanner := bufio.NewScanner(os.Stdin)
+		stdinScanner.Buffer(make([]byte, 64*1024), maxScannerTokenSize)
+		return &Wordlist{scanner: stdinScanner, guessesPerLine: guessesPerLine, isStream: true}, nil
 	}
 
 	lines, err := lineCounter(wordlist)
@@ -207,6 +219,7 @@ func (g *Gobuster) getWordlist(wordlist io.ReadSeeker) (*Wordlist, error) {
 	}
 
 	wordlistScanner := bufio.NewScanner(wordlist)
+	wordlistScanner.Buffer(make([]byte, 64*1024), maxScannerTokenSize)
 
 	// skip lines
 	for range g.Opts.WordlistOffset {
@@ -264,8 +277,9 @@ func (g *Gobuster) Run(ctx context.Context) error {
 		go g.worker(workerCtx, guessChan, successChan, &workerGroup)
 	}
 
+	var wordlistDone atomic.Bool
 	feederGroup.Add(1)
-	go g.feedWordlist(feederCtx, guessChan, wordlist, &feederGroup)
+	go g.feedWordlist(feederCtx, guessChan, wordlist, &feederGroup, &wordlistDone)
 
 ListenForMore:
 	for {
@@ -300,8 +314,9 @@ ListenForMore:
 			// With requests issued only after the results are synchronously
 			// reported, this is well ordered without the timeout, however it would
 			// exert a lot of lock pressure during the run to keep doing this in a
-			// hot loop
-			if g.Progress.RequestsExpected() == g.Progress.RequestsIssued() {
+			// hot loop. Also require wordlistDone so slow stdin streams do not
+			// terminate prematurely when 0 == 0.
+			if wordlistDone.Load() && g.Progress.RequestsExpected() == g.Progress.RequestsIssued() {
 				// All the expected requests have completed, there is no pending or
 				// in-progress work. If moreWordsChan was buffered we would need to
 				// check it again here to ensure no pending work was added while we

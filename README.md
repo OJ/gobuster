@@ -8,6 +8,11 @@
 
 **Gobuster** is a high-performance directory/file, DNS and virtual host brute-forcing tool written in Go. It's designed to be fast, reliable, and easy to use for security professionals and penetration testers.
 
+## Windows GUI added
+
+<img src="/images/gobuster-guip1.png" width="50%"><img src="/images/gobuster-guip2.png" width="50%">
+<img src="/images/gobuster-guip3.png" width="100%">
+
 ## ✨ Features
 
 - 🚀 **High Performance**: Multi-threaded scanning with configurable concurrency

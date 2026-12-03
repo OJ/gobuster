@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/fatih/color"
 )
@@ -20,9 +21,26 @@ var (
 // Result represents a single result
 type Result struct {
 	Path       string
+	RawPath    string
+	FullURL    string
 	Header     http.Header
 	StatusCode int
 	Size       int64
+}
+
+// ToStructured returns a structured representation for JSON output
+func (r Result) ToStructured() map[string]any {
+	rawPath := r.RawPath
+	if rawPath == "" {
+		rawPath = strings.TrimSpace(r.Path)
+	}
+	return map[string]any{
+		"path":        rawPath,
+		"url":         r.FullURL,
+		"status_code": r.StatusCode,
+		"size":        r.Size,
+		"location":    r.Header.Get("Location"),
+	}
 }
 
 // ResultToString converts the Result to its textual representation

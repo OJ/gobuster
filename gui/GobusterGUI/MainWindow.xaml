@@ -1,0 +1,926 @@
+<Window x:Class="GobusterGUI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:GobusterGUI.Converters"
+        xmlns:models="clr-namespace:GobusterGUI.Models"
+        Title="Gobuster Studio"
+        Width="1380" Height="860"
+        MinWidth="1040" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppBgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+
+    <Window.Resources>
+        <conv:InverseBoolConverter x:Key="InvBool"/>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis"/>
+        <conv:EnumToVisibilityConverter x:Key="EnumToVis"/>
+        <conv:StringEqualsToBoolConverter x:Key="StrEquals"/>
+        <conv:StatusCategoryToBrushConverter x:Key="StatusBrush"/>
+        <conv:LogLevelToBrushConverter x:Key="LogBrush"/>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="54"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ==================== TOP HEADER BAR ==================== -->
+        <Border Grid.Row="0" Background="{DynamicResource SidebarBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,0,1"
+                Padding="16,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Brand -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="30" Height="30" CornerRadius="7" Background="{DynamicResource AccentBrush}" Margin="0,0,10,0">
+                        <TextBlock Text="GB" Foreground="White" FontWeight="Bold" FontSize="13"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Gobuster Studio" FontSize="14.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding BinaryVersion}" FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Header Actions -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Load Profile" Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding LoadProfileCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Save Profile" Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding SaveProfileCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Binary..." Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding BrowseBinaryCommand}" ToolTip="{Binding BinaryPath}" Margin="0,0,8,0"/>
+                    <Button Content="{Binding ThemeToggleLabel}" Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding ToggleThemeCommand}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ==================== BODY ==================== -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="196"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT NAVIGATION SIDEBAR -->
+            <Border Grid.Column="0" Background="{DynamicResource SidebarBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,0,1,0"
+                    Padding="10,14">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="SCAN MODES" FontSize="10.5" FontWeight="Bold"
+                               Foreground="{DynamicResource TextMutedBrush}" Margin="10,0,0,10"/>
+
+                    <!-- Footer info -->
+                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource CardBgBrush}"
+                            BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                            CornerRadius="8" Padding="10" Margin="2,10,2,0">
+                        <StackPanel>
+                            <TextBlock Text="Engine Status" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <Ellipse Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,6,0">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasValidBinary}" Value="True">
+                                                    <Setter Property="Fill" Value="{DynamicResource SuccessBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="gobuster.exe missing"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasValidBinary}" Value="True">
+                                                    <Setter Property="Text" Value="gobuster.exe ready"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Mode List -->
+                    <ListBox ItemsSource="{Binding Modes}"
+                             SelectedValue="{Binding SelectedMode, Mode=TwoWay}"
+                             SelectedValuePath="Mode"
+                             IsEnabled="{Binding IsIdle}"
+                             Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Margin" Value="0,0,0,4"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="10,9">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource RowHoverBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type models:ScanModeInfo}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="15"
+                                               Foreground="{DynamicResource AccentBrush}"
+                                               VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding ShortTitle}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- MAIN SPLIT CONTENT -->
+            <Grid Grid.Column="1" Margin="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="460" MinWidth="350"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*" MinWidth="440"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ==================== LEFT: CONFIGURATION PANE ==================== -->
+                <DockPanel Grid.Column="0" x:Name="ConfigPanel"
+                           TextBoxBase.TextChanged="OnConfigInputChanged"
+                           ToggleButton.Checked="OnConfigInputChanged"
+                           ToggleButton.Unchecked="OnConfigInputChanged"
+                           Selector.SelectionChanged="OnConfigInputChanged">
+
+                    <!-- Mode Title -->
+                    <StackPanel DockPanel.Dock="Top" Margin="2,0,2,10">
+                        <TextBlock Text="{Binding SelectedModeInfo.DisplayName}" FontSize="18" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding SelectedModeInfo.Subtitle}" FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <!-- CLI Command Preview Footer -->
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource CardStyle}" Margin="0,10,0,0" Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Content="Copy CLI" Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,3" FontSize="11" Command="{Binding CopyCommandPreviewCommand}"/>
+                                <TextBlock Text="CLI COMMAND PREVIEW" FontSize="10.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBox Grid.Row="1" Text="{Binding CommandPreview, Mode=OneWay}" IsReadOnly="True"
+                                     FontFamily="Cascadia Mono, Consolas, Courier New" FontSize="11.5"
+                                     TextWrapping="Wrap" MaxHeight="58" VerticalScrollBarVisibility="Auto"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Scrollable Form -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,4,0" IsEnabled="{Binding IsIdle}">
+                        <StackPanel>
+
+                            <!-- ===== 1. TARGET & MODE-SPECIFIC OPTIONS ===== -->
+                            <Border Style="{StaticResource CardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="Target &amp; Mode Settings" Style="{StaticResource SectionTitleStyle}"/>
+
+                                    <!-- HTTP Target URL (DIR / VHOST / FUZZ) -->
+                                    <StackPanel Visibility="{Binding IsHttpCommonMode, Converter={StaticResource BoolToVis}}" Margin="0,0,0,10">
+                                        <TextBlock Text="Target URL" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBox Text="{Binding Config.Url, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Target URL (e.g. https://example.com or http://127.0.0.1:8080/FUZZ)"/>
+                                    </StackPanel>
+
+                                    <!-- === DIR SPECIFIC === -->
+                                    <StackPanel Visibility="{Binding SelectedMode, Converter={StaticResource EnumToVis}, ConverterParameter=Dir}">
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Extensions (-x)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.DirExtensions, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Comma-separated extensions, e.g. php,html,js,txt"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Exclude Length (--xl)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.DirExcludeLength, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Content lengths to ignore, e.g. 0,1234,200-210"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Blacklist Codes (-b)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.DirStatusCodesBlacklist, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Negative status codes (default 404). Ignored if Positive Codes is set."/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Positive Codes (-s)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.DirStatusCodes, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Overrides Blacklist Codes automatically, e.g. 200,204,301,302,307,403"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Text="Extensions File (-X)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{Binding Config.DirExtensionsFile, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <Button Grid.Column="2" Content="Browse" Style="{StaticResource SecondaryButtonStyle}"
+                                                        Command="{Binding BrowseExtensionsFileCommand}"/>
+                                            </Grid>
+                                        </StackPanel>
+
+                                        <WrapPanel Margin="0,2,0,0">
+                                            <CheckBox Content="Expanded URLs (-e)" IsChecked="{Binding Config.DirExpanded}" Margin="0,0,14,8"/>
+                                            <CheckBox Content="Add Slash (-f)" IsChecked="{Binding Config.DirAddSlash}" Margin="0,0,14,8"/>
+                                            <CheckBox Content="Discover Backup (-db)" IsChecked="{Binding Config.DirDiscoverBackup}" Margin="0,0,14,8"/>
+                                            <CheckBox Content="Force Precheck (--force)" IsChecked="{Binding Config.DirForce}" Margin="0,0,14,8"/>
+                                            <CheckBox Content="Hide Length" IsChecked="{Binding Config.DirHideLength}" Margin="0,0,14,8"/>
+                                            <CheckBox Content="No Status" IsChecked="{Binding Config.DirNoStatus}" Margin="0,0,14,8"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <!-- === DNS SPECIFIC === -->
+                                    <StackPanel Visibility="{Binding SelectedMode, Converter={StaticResource EnumToVis}, ConverterParameter=Dns}">
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Text="Target Domain (-do)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.DnsDomain, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Custom Resolver" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.DnsResolver, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Optional custom DNS server, e.g. 1.1.1.1:53 or 8.8.8.8"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Protocol" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox ItemsSource="{Binding DnsProtocols}" SelectedItem="{Binding Config.DnsProtocol}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="4">
+                                                <TextBlock Text="Timeout" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.DnsTimeout, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <WrapPanel>
+                                            <CheckBox Content="Check CNAME (-c)" IsChecked="{Binding Config.DnsCheckCname}" Margin="0,0,14,6"/>
+                                            <CheckBox Content="Force Wildcard (--wc)" IsChecked="{Binding Config.DnsWildcard}" Margin="0,0,14,6"/>
+                                            <CheckBox Content="No FQDN (--nf)" IsChecked="{Binding Config.DnsNoFqdn}" Margin="0,0,14,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <!-- === VHOST SPECIFIC === -->
+                                    <StackPanel Visibility="{Binding SelectedMode, Converter={StaticResource EnumToVis}, ConverterParameter=Vhost}">
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Text="Base Domain (--domain, optional if URL has hostname)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.VhostDomain, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Exclude Status (--xs)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.VhostExcludeStatus, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Exclude Length (--xl)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.VhostExcludeLength, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <WrapPanel>
+                                            <CheckBox Content="Append Domain (--ad)" IsChecked="{Binding Config.VhostAppendDomain}" Margin="0,0,14,6"/>
+                                            <CheckBox Content="Adjust Hostname Length (--xh)" IsChecked="{Binding Config.VhostExcludeHostnameLength}" Margin="0,0,14,6"/>
+                                            <CheckBox Content="Force (--force)" IsChecked="{Binding Config.VhostForce}" Margin="0,0,14,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <!-- === FUZZ SPECIFIC === -->
+                                    <StackPanel Visibility="{Binding SelectedMode, Converter={StaticResource EnumToVis}, ConverterParameter=Fuzz}">
+                                        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="6" Padding="9,6" Margin="0,0,0,10">
+                                            <TextBlock Text="Place the keyword FUZZ in URL, Headers, Request Body, or Basic Auth."
+                                                       FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"/>
+                                        </Border>
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Exclude Status Codes (-b)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.FuzzExcludeStatusCodes, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Exclude Length (--xl)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.FuzzExcludeLength, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <StackPanel>
+                                            <TextBlock Text="Request Body (-B)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.FuzzRequestBody, UpdateSourceTrigger=PropertyChanged}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" Height="56"
+                                                     VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                                     FontFamily="Cascadia Mono, Consolas"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- === S3 / GCS SPECIFIC === -->
+                                    <StackPanel Visibility="{Binding SelectedMode, Converter={StaticResource EnumToVis}, ConverterParameter=S3|Gcs}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="12"/>
+                                                <ColumnDefinition Width="140"/>
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox Grid.Column="0" Content="Show Files in Found Buckets (-s)"
+                                                      IsChecked="{Binding Config.CloudShowFiles}" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Max Files (-m)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.CloudMaxFiles, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- === TFTP SPECIFIC === -->
+                                    <StackPanel Visibility="{Binding SelectedMode, Converter={StaticResource EnumToVis}, ConverterParameter=Tftp}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="TFTP Server (-s)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.TftpServer, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Server host or host:port (defaults to port 69)"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Timeout" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.TftpTimeout, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- ===== 2. WORDLIST & PATTERNS ===== -->
+                            <Border Style="{StaticResource CardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <CheckBox DockPanel.Dock="Right" Content="Inline Wordlist (STDIN)"
+                                                  IsChecked="{Binding UseInlineWordlist}"/>
+                                        <TextBlock Text="Wordlist" Style="{StaticResource SectionTitleStyle}" Margin="0"/>
+                                    </DockPanel>
+
+                                    <!-- File picker -->
+                                    <StackPanel Visibility="{Binding UseInlineWordlist, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding Config.WordlistPath, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <Button Grid.Column="2" Content="Browse" Style="{StaticResource SecondaryButtonStyle}"
+                                                    Command="{Binding BrowseWordlistCommand}"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- Inline STDIN Wordlist -->
+                                    <StackPanel Visibility="{Binding UseInlineWordlist, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Enter one candidate word per line (streamed to gobuster via -w -)"
+                                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
+                                        <TextBox Text="{Binding Config.InlineWordlist, UpdateSourceTrigger=PropertyChanged}"
+                                                 AcceptsReturn="True" Height="88" VerticalContentAlignment="Top"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 FontFamily="Cascadia Mono, Consolas" Margin="0,0,0,8"/>
+                                    </StackPanel>
+
+                                    <!-- Patterns -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="90"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Pattern File (-p)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="6"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{Binding Config.PatternFile, UpdateSourceTrigger=PropertyChanged}"/>
+                                                <Button Grid.Column="2" Content="..." Style="{StaticResource SecondaryButtonStyle}"
+                                                        Padding="8,5" Command="{Binding BrowsePatternFileCommand}"/>
+                                            </Grid>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Offset (--wo)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.WordlistOffset, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Discover Pattern File (-pd)" Style="{StaticResource FieldLabelStyle}"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding Config.DiscoverPatternFile, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <Button Grid.Column="2" Content="..." Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="8,5" Command="{Binding BrowseDiscoverPatternFileCommand}"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- ===== 3. PERFORMANCE & OUTPUT ===== -->
+                            <Border Style="{StaticResource CardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="Execution &amp; Output" Style="{StaticResource SectionTitleStyle}"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Threads (-t)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.Threads, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Delay (-d)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.Delay, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="Per-thread wait between requests, e.g. 100ms or 1s"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4" Visibility="{Binding IsHttpBasicMode, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="HTTP Timeout" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.HttpTimeout, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Margin="0,0,0,10">
+                                        <TextBlock Text="Save Output File (-o, optional)" Style="{StaticResource FieldLabelStyle}"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Text="{Binding Config.OutputFilename, UpdateSourceTrigger=PropertyChanged}"/>
+                                            <Button Grid.Column="2" Content="Browse" Style="{StaticResource SecondaryButtonStyle}"
+                                                    Command="{Binding BrowseOutputFileCommand}"/>
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <WrapPanel>
+                                        <CheckBox Content="Debug Logs (--debug)" IsChecked="{Binding Config.Debug}" Margin="0,0,14,4"/>
+                                        <CheckBox Content="Suppress Errors (--ne)" IsChecked="{Binding Config.NoError}" Margin="0,0,14,4"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- ===== 4. ADVANCED HTTP / AUTH / TLS / PROXY ===== -->
+                            <Expander Visibility="{Binding IsHttpBasicMode, Converter={StaticResource BoolToVis}}" IsExpanded="False">
+                                <Expander.Header>
+                                    <TextBlock Text="Advanced HTTP, Auth, Proxy &amp; TLS" FontWeight="SemiBold" FontSize="13"/>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <!-- Common HTTP subset (dir, vhost, fuzz) -->
+                                    <StackPanel Visibility="{Binding IsHttpCommonMode, Converter={StaticResource BoolToVis}}">
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="HTTP Method" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox ItemsSource="{Binding HttpMethods}" SelectedItem="{Binding Config.Method}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Cookies (-c)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.Cookies, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="10"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Basic Auth User (-U)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.Username, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Basic Auth Pass (-P)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox Text="{Binding Config.Password, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Text="Custom Headers (-H, one 'Name: Value' per line)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.Headers, UpdateSourceTrigger=PropertyChanged}"
+                                                     AcceptsReturn="True" Height="58" VerticalContentAlignment="Top"
+                                                     VerticalScrollBarVisibility="Auto"
+                                                     FontFamily="Cascadia Mono, Consolas"/>
+                                        </StackPanel>
+
+                                        <WrapPanel Margin="0,0,0,10">
+                                            <CheckBox Content="Follow Redirects (-r)" IsChecked="{Binding Config.FollowRedirect}" Margin="0,0,14,6"/>
+                                            <CheckBox Content="No Canonicalize Headers" IsChecked="{Binding Config.NoCanonicalizeHeaders}" Margin="0,0,14,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <!-- Basic HTTP options (all HTTP modes incl. S3 / GCS) -->
+                                    <StackPanel Margin="0,0,0,10">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <CheckBox DockPanel.Dock="Right" Content="Random Agent (--rua)"
+                                                      IsChecked="{Binding RandomAgent}"/>
+                                            <TextBlock Text="User-Agent (-a)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                                        </DockPanel>
+                                        <TextBox Text="{Binding Config.UserAgent, UpdateSourceTrigger=PropertyChanged}"
+                                                 IsEnabled="{Binding RandomAgent, Converter={StaticResource InvBool}}"/>
+                                    </StackPanel>
+
+                                    <StackPanel Margin="0,0,0,10">
+                                        <TextBlock Text="Proxy URL (http://, https://, socks5://)" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBox Text="{Binding Config.Proxy, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </StackPanel>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Local IP (--local-ip)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.LocalIp, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Interface (--iface)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.NetworkInterface, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="110"/>
+                                        </Grid.ColumnDefinitions>
+                                        <WrapPanel VerticalAlignment="Center">
+                                            <CheckBox Content="Skip TLS Verify (-k)" IsChecked="{Binding Config.NoTlsValidation}" Margin="0,0,12,6"/>
+                                            <CheckBox Content="TLS Renegotiation" IsChecked="{Binding Config.TlsRenegotiation}" Margin="0,0,12,6"/>
+                                            <CheckBox Content="Retry on Timeout" IsChecked="{Binding Config.RetryOnTimeout}" Margin="0,0,12,6"/>
+                                        </WrapPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Retry Attempts" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox Text="{Binding Config.RetryAttempts, UpdateSourceTrigger=PropertyChanged}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Client Certs -->
+                                    <TextBlock Text="Optional Client TLS Certificate (PEM or PKCS#12)" Style="{StaticResource FieldLabelStyle}" Margin="0,2,0,6"/>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Text="{Binding Config.ClientCertPem, UpdateSourceTrigger=PropertyChanged}" ToolTip="Client Cert PEM path"/>
+                                        <Button Grid.Column="2" Content="PEM" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding BrowseCertPemCommand}"/>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Text="{Binding Config.ClientCertPemKey, UpdateSourceTrigger=PropertyChanged}" ToolTip="Client Private Key PEM path"/>
+                                        <Button Grid.Column="2" Content="Key" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding BrowseCertPemKeyCommand}"/>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="115"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Text="{Binding Config.ClientCertP12, UpdateSourceTrigger=PropertyChanged}" ToolTip="Client Cert P12/PFX path"/>
+                                        <Button Grid.Column="2" Content="P12" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding BrowseCertP12Command}"/>
+                                        <TextBox Grid.Column="4" Text="{Binding Config.ClientCertP12Password, UpdateSourceTrigger=PropertyChanged}" ToolTip="P12 Password"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+
+                <!-- RESIZABLE SPLITTER -->
+                <GridSplitter Grid.Column="1" Width="12" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE"/>
+
+                <!-- ==================== RIGHT: EXECUTION & RESULTS PANE ==================== -->
+                <DockPanel Grid.Column="2">
+
+                    <!-- ERROR BANNER -->
+                    <Border DockPanel.Dock="Top"
+                            Visibility="{Binding HasErrorBanner, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource DangerSoftBrush}"
+                            BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Dismiss" Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="8,3" FontSize="11" Command="{Binding DismissErrorCommand}" Margin="10,0,0,0"/>
+                            <TextBlock Text="{Binding ErrorBanner}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12.5"/>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- ACTION & TELEMETRY CARD -->
+                    <Border DockPanel.Dock="Top" Style="{StaticResource CardStyle}" Padding="14,12">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- Start / Stop Controls -->
+                                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                    <Button Content="Start Scan" Style="{StaticResource PrimaryButtonStyle}"
+                                            Command="{Binding StartScanCommand}"
+                                            Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}"
+                                            MinWidth="126" Height="38"/>
+                                    <Button Content="Stop Scan" Style="{StaticResource DangerButtonStyle}"
+                                            Command="{Binding StopScanCommand}"
+                                            Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}"
+                                            MinWidth="126" Height="38"/>
+                                </StackPanel>
+
+                                <!-- Status & Progress -->
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ProgressDisplay}"
+                                                   FontWeight="Bold" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+                                        <TextBlock Text="{Binding StatusText}" FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}" Minimum="0" Maximum="100"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- KPI Metrics Row -->
+                            <UniformGrid Columns="4">
+                                <Border Background="{DynamicResource InputBgBrush}" CornerRadius="7" Padding="10,8" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="DISCOVERED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}"/>
+                                        <TextBlock Text="{Binding FoundCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource InputBgBrush}" CornerRadius="7" Padding="10,8" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="REQUESTS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}"/>
+                                        <TextBlock Text="{Binding RequestsDisplay}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource InputBgBrush}" CornerRadius="7" Padding="10,8" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="THROUGHPUT" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}"/>
+                                        <TextBlock Text="{Binding SpeedDisplay}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource InputBgBrush}" CornerRadius="7" Padding="10,8">
+                                    <StackPanel>
+                                        <TextBlock Text="ELAPSED / ERRORS" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding ElapsedDisplay}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text=" / " FontSize="14" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding ErrorCount}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- OUTPUT TABS -->
+                    <TabControl SelectedIndex="{Binding SelectedOutputTab}">
+
+                        <!-- TAB 1: RESULTS -->
+                        <TabItem Header="Results">
+                            <DockPanel Margin="0,10,0,0">
+                                <!-- Filter & Export Toolbar -->
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="CSV" Style="{StaticResource SecondaryButtonStyle}"
+                                                Command="{Binding ExportCsvCommand}" Margin="0,0,6,0" ToolTip="Export filtered results as CSV"/>
+                                        <Button Content="JSON" Style="{StaticResource SecondaryButtonStyle}"
+                                                Command="{Binding ExportJsonCommand}" Margin="0,0,6,0" ToolTip="Export filtered results as JSON"/>
+                                        <Button Content="TXT" Style="{StaticResource SecondaryButtonStyle}"
+                                                Command="{Binding ExportTextCommand}" Margin="0,0,6,0" ToolTip="Export filtered results as Plain Text"/>
+                                        <Button Content="Clear" Style="{StaticResource SecondaryButtonStyle}"
+                                                Command="{Binding ClearResultsCommand}"/>
+                                    </StackPanel>
+
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBox Width="210" Text="{Binding SearchFilter, UpdateSourceTrigger=PropertyChanged}"
+                                                 ToolTip="Filter results by URL, path, word, status, or details"
+                                                 Margin="0,0,10,0"/>
+                                        <RadioButton Content="All" GroupName="StatusChips" Style="{StaticResource FilterChipStyle}"
+                                                     IsChecked="{Binding StatusFilter, Converter={StaticResource StrEquals}, ConverterParameter=All}"
+                                                     Command="{Binding SetStatusFilterCommand}" CommandParameter="All" Margin="0,0,4,0"/>
+                                        <RadioButton Content="2xx" GroupName="StatusChips" Style="{StaticResource FilterChipStyle}"
+                                                     IsChecked="{Binding StatusFilter, Converter={StaticResource StrEquals}, ConverterParameter=2xx}"
+                                                     Command="{Binding SetStatusFilterCommand}" CommandParameter="2xx" Margin="0,0,4,0"/>
+                                        <RadioButton Content="3xx" GroupName="StatusChips" Style="{StaticResource FilterChipStyle}"
+                                                     IsChecked="{Binding StatusFilter, Converter={StaticResource StrEquals}, ConverterParameter=3xx}"
+                                                     Command="{Binding SetStatusFilterCommand}" CommandParameter="3xx" Margin="0,0,4,0"/>
+                                        <RadioButton Content="4xx" GroupName="StatusChips" Style="{StaticResource FilterChipStyle}"
+                                                     IsChecked="{Binding StatusFilter, Converter={StaticResource StrEquals}, ConverterParameter=4xx}"
+                                                     Command="{Binding SetStatusFilterCommand}" CommandParameter="4xx" Margin="0,0,4,0"/>
+                                        <RadioButton Content="5xx" GroupName="StatusChips" Style="{StaticResource FilterChipStyle}"
+                                                     IsChecked="{Binding StatusFilter, Converter={StaticResource StrEquals}, ConverterParameter=5xx}"
+                                                     Command="{Binding SetStatusFilterCommand}" CommandParameter="5xx"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- Results DataGrid -->
+                                <DataGrid x:Name="ResultsGrid"
+                                          ItemsSource="{Binding FilteredResults}"
+                                          SelectedItem="{Binding SelectedResult}"
+                                          MouseDoubleClick="OnResultRowDoubleClick">
+                                    <DataGrid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Open in Browser" Command="{Binding OpenSelectedUrlCommand}"/>
+                                            <MenuItem Header="Copy Target / URL" Command="{Binding CopySelectedTargetCommand}"/>
+                                            <MenuItem Header="Copy Raw Output" Command="{Binding CopySelectedRawCommand}"/>
+                                        </ContextMenu>
+                                    </DataGrid.ContextMenu>
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="46"/>
+                                        <DataGridTemplateColumn Header="Status" Width="78" SortMemberPath="StatusCode">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate DataType="{x:Type models:ScanResultItem}">
+                                                    <Border Background="{Binding StatusCategory, Converter={StaticResource StatusBrush}}"
+                                                            CornerRadius="10" Padding="8,2" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding StatusDisplay}" Foreground="White"
+                                                                   FontWeight="Bold" FontSize="11.5"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn x:Name="PrimaryTargetColumn" Header="URL / Path"
+                                                            Binding="{Binding Target}" Width="2*"
+                                                            FontFamily="Cascadia Mono, Consolas"/>
+                                        <DataGridTextColumn Header="Size" Binding="{Binding SizeDisplay}" Width="82" SortMemberPath="Size"/>
+                                        <DataGridTextColumn x:Name="DetailsColumn" Header="Redirect / Info" Binding="{Binding Details}" Width="1.4*"/>
+                                        <DataGridTextColumn Header="Time" Binding="{Binding TimeDisplay}" Width="76"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </TabItem>
+
+                        <!-- TAB 2: CONSOLE & LOGS -->
+                        <TabItem Header="Console &amp; Logs">
+                            <DockPanel Margin="0,10,0,0">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Content="Clear Logs" Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding ClearLogsCommand}"/>
+                                    <TextBlock Text="Real-time Gobuster events, configuration, warnings, and errors"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <ListBox ItemsSource="{Binding Logs}"
+                                         Background="{DynamicResource CardBgBrush}"
+                                         BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                                         FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type models:LogEntry}">
+                                            <Grid Margin="4,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="86"/>
+                                                    <ColumnDefinition Width="60"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding TimeDisplay}" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Level}" FontWeight="Bold"
+                                                           Foreground="{Binding Level, Converter={StaticResource LogBrush}}"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Message}" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </TabItem>
+
+                        <!-- TAB 3: SCAN HISTORY -->
+                        <TabItem Header="History">
+                            <DataGrid Margin="0,10,0,0" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedHistoryItem}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Started" Binding="{Binding TimeDisplay}" Width="145"/>
+                                    <DataGridTextColumn Header="Mode" Binding="{Binding ModeLabel}" Width="70"/>
+                                    <DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="*"/>
+                                    <DataGridTextColumn Header="Found" Binding="{Binding FoundCount}" Width="68"/>
+                                    <DataGridTextColumn Header="Duration" Binding="{Binding DurationDisplay}" Width="78"/>
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="92"/>
+                                    <DataGridTemplateColumn Header="Actions" Width="180">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate DataType="{x:Type models:ScanHistoryItem}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button Content="View" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" FontSize="11"
+                                                            Margin="0,0,6,0"
+                                                            Command="{Binding DataContext.ViewHistoryResultsCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <Button Content="Load Config" Style="{StaticResource SecondaryButtonStyle}" Padding="8,2" FontSize="11"
+                                                            Command="{Binding DataContext.LoadHistoryConfigCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+
+                    </TabControl>
+                </DockPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

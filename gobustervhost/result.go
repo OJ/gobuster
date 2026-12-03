@@ -24,6 +24,16 @@ type Result struct {
 	Header     http.Header
 }
 
+// ToStructured returns a structured representation for JSON output
+func (r Result) ToStructured() map[string]any {
+	return map[string]any{
+		"vhost":       r.Vhost,
+		"status_code": r.StatusCode,
+		"size":        r.Size,
+		"location":    r.Header.Get("Location"),
+	}
+}
+
 // ResultToString converts the Result to its textual representation
 func (r Result) ResultToString() (string, error) {
 	statusCodeColor := white

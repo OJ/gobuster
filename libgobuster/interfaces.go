@@ -17,3 +17,8 @@ type GobusterPlugin interface {
 type Result interface {
 	ResultToString() (string, error)
 }
+
+// StructuredResult is an optional interface for Result types that expose structured data for JSON output
+type StructuredResult interface {
+	ToStructured() map[string]any
+}

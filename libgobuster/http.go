@@ -119,7 +119,7 @@ func NewHTTPClient(opt *HTTPOptions, logger *Logger) (*HTTPClient, error) {
 	}
 	// Host header needs to be set separately
 	for _, h := range opt.Headers {
-		if h.Name == "Host" {
+		if strings.EqualFold(h.Name, "Host") {
 			client.host = h.Value
 			break
 		}
@@ -218,7 +218,7 @@ func (client *HTTPClient) makeRequest(ctx context.Context, fullURL url.URL, opts
 		req.SetBasicAuth(client.username, client.password)
 	}
 
-	if client.logger.debug {
+	if client.logger != nil && client.logger.debug {
 		dump, err := httputil.DumpRequestOut(req, false)
 		if err != nil {
 			return nil, err

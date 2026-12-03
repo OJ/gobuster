@@ -52,13 +52,15 @@ func New(globalopts *libgobuster.Options, opts *OptionsFuzz, logger *libgobuster
 	}
 
 	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:           opts.Proxy,
-		Timeout:         opts.Timeout,
-		UserAgent:       opts.UserAgent,
-		NoTLSValidation: opts.NoTLSValidation,
-		RetryOnTimeout:  opts.RetryOnTimeout,
-		RetryAttempts:   opts.RetryAttempts,
-		TLSCertificate:  opts.TLSCertificate,
+		Proxy:            opts.Proxy,
+		Timeout:          opts.Timeout,
+		UserAgent:        opts.UserAgent,
+		NoTLSValidation:  opts.NoTLSValidation,
+		RetryOnTimeout:   opts.RetryOnTimeout,
+		RetryAttempts:    opts.RetryAttempts,
+		TLSCertificate:   opts.TLSCertificate,
+		TLSRenegotiation: opts.TLSRenegotiation,
+		LocalAddr:        opts.LocalAddr,
 	}
 
 	httpOpts := libgobuster.HTTPOptions{
@@ -98,16 +100,26 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 	url.Path = strings.ReplaceAll(url.Path, FuzzKeyword, word)
 	url.Scheme = strings.ReplaceAll(url.Scheme, FuzzKeyword, word)
 
-	query := url.Query()
-	for key, value := range query {
-		query.Del(key)
-		key = strings.ReplaceAll(key, FuzzKeyword, word)
-		for _, v := range value {
-			// replace the FuzzKeyword in the value
-			query.Add(key, strings.ReplaceAll(v, FuzzKeyword, word))
+	origQuery := url.Query()
+	newQuery := make(map[string][]string, len(origQuery))
+	for key, values := range origQuery {
+		replacedKey := strings.ReplaceAll(key, FuzzKeyword, word)
+		for _, v := range values {
+			newQuery[replacedKey] = append(newQuery[replacedKey], strings.ReplaceAll(v, FuzzKeyword, word))
 		}
 	}
-	url.RawQuery = query.Encode()
+	if len(newQuery) > 0 {
+		q := url.Query()
+		for k := range q {
+			q.Del(k)
+		}
+		for k, vals := range newQuery {
+			for _, v := range vals {
+				q.Add(k, v)
+			}
+		}
+		url.RawQuery = q.Encode()
+	}
 
 	requestOptions := libgobuster.RequestOptions{}
 
@@ -127,10 +139,9 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 		}
 	}
 
+	var requestBodyData string
 	if d.options.RequestBody != "" {
-		data := strings.ReplaceAll(d.options.RequestBody, FuzzKeyword, word)
-		buffer := strings.NewReader(data)
-		requestOptions.Body = buffer
+		requestBodyData = strings.ReplaceAll(d.options.RequestBody, FuzzKeyword, word)
 	}
 
 	// fuzzing of basic auth
@@ -157,6 +168,9 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 	var size int64
 	var responseHeaders http.Header
 	for i := 1; i <= tries; i++ {
+		if requestBodyData != "" {
+			requestOptions.Body = strings.NewReader(requestBodyData)
+		}
 		var err error
 		statusCode, size, responseHeaders, _, err = d.http.Request(ctx, url, requestOptions)
 		if err != nil {

@@ -18,5 +18,6 @@ type Options struct {
 	NoProgress          bool
 	NoError             bool
 	Quiet               bool
+	JSONOutput          bool
 	Delay               time.Duration
 }

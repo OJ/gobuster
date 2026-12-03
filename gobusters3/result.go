@@ -2,6 +2,7 @@ package gobusters3
 
 import (
 	"bytes"
+	"fmt"
 
 	"github.com/fatih/color"
 )
@@ -15,13 +16,22 @@ type Result struct {
 	Status     string
 }
 
+// ToStructured returns a structured representation for JSON output
+func (r Result) ToStructured() map[string]any {
+	return map[string]any{
+		"bucket": r.BucketName,
+		"url":    fmt.Sprintf("https://%s.s3.amazonaws.com/", r.BucketName),
+		"status": r.Status,
+	}
+}
+
 // ResultToString converts the Result to its textual representation
 func (r Result) ResultToString() (string, error) {
 	buf := &bytes.Buffer{}
 
 	c := green
 
-	c(buf, "http://%s.s3.amazonaws.com/", r.BucketName)
+	c(buf, "https://%s.s3.amazonaws.com/", r.BucketName)
 
 	if r.Status != "" {
 		c(buf, " [%s]", r.Status)

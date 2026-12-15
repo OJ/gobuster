@@ -274,7 +274,7 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 	opts.DiscoverPatternFile = c.String("discover-pattern")
 	if opts.DiscoverPatternFile != "" {
-		if _, err := os.Stat(opts.PatternFile); os.IsNotExist(err) {
+		if _, err := os.Stat(opts.DiscoverPatternFile); os.IsNotExist(err) {
 			return opts, fmt.Errorf("discover pattern file %q does not exist: %w", opts.DiscoverPatternFile, err)
 		}
 		discoverPatternFile, err := os.Open(opts.DiscoverPatternFile)

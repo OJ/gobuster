@@ -42,18 +42,8 @@ func New(globalopts *libgobuster.Options, opts *OptionsGCS, logger *libgobuster.
 		globalopts: globalopts,
 	}
 
-	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:           opts.Proxy,
-		Timeout:         opts.Timeout,
-		UserAgent:       opts.UserAgent,
-		NoTLSValidation: opts.NoTLSValidation,
-		RetryOnTimeout:  opts.RetryOnTimeout,
-		RetryAttempts:   opts.RetryAttempts,
-		TLSCertificate:  opts.TLSCertificate,
-	}
-
 	httpOpts := libgobuster.HTTPOptions{
-		BasicHTTPOptions: basicOptions,
+		BasicHTTPOptions: opts.BasicHTTPOptions,
 		// needed so we can list bucket contents
 		FollowRedirect: true,
 	}

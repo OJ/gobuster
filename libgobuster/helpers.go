@@ -137,7 +137,14 @@ func ParseExtensions(extensions string) (Set[string], error) {
 	for e := range strings.SplitSeq(extensions, ",") {
 		e = strings.TrimSpace(e)
 		// remove leading . from extensions
-		ret.Add(strings.TrimPrefix(e, "."))
+		e = strings.TrimPrefix(e, ".")
+		// skip empty entries, for example from a trailing comma in
+		// "php,". An empty extension made gobuster request "word."
+		// for every word in the wordlist.
+		if e == "" {
+			continue
+		}
+		ret.Add(e)
 	}
 	return ret, nil
 }
@@ -156,7 +163,13 @@ func ParseExtensionsFile(file string) ([]string, error) {
 		e := scanner.Text()
 		e = strings.TrimSpace(e)
 		// remove leading . from extensions
-		ret = append(ret, strings.TrimPrefix(e, "."))
+		e = strings.TrimPrefix(e, ".")
+		// skip blank lines, an empty extension would make gobuster
+		// request "word." for every word in the wordlist
+		if e == "" {
+			continue
+		}
+		ret = append(ret, e)
 	}
 
 	if err := scanner.Err(); err != nil {

@@ -280,6 +280,8 @@ func TestParseExtensions(t *testing.T) {
 		{"Spaces", "php, asp , txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Double extensions", "php,asp,txt,php,asp,txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Leading dot", ".php,asp,.txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
+		{"Trailing comma", "php,asp,", Set[string]{Set: map[string]bool{"php": true, "asp": true}}, ""},
+		{"Empty entries", "php,,asp, ,.", Set[string]{Set: map[string]bool{"php": true, "asp": true}}, ""},
 		{"Empty string", "", NewSet[string](), "invalid extension string provided"},
 	}
 
@@ -357,6 +359,8 @@ func BenchmarkParseExtensions(b *testing.B) {
 		{"Spaces", "php, asp , txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Double extensions", "php,asp,txt,php,asp,txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Leading dot", ".php,asp,.txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
+		{"Trailing comma", "php,asp,", Set[string]{Set: map[string]bool{"php": true, "asp": true}}, ""},
+		{"Empty entries", "php,,asp, ,.", Set[string]{Set: map[string]bool{"php": true, "asp": true}}, ""},
 		{"Empty string", "", NewSet[string](), "invalid extension string provided"},
 	}
 
@@ -560,5 +564,28 @@ func TestSanitizeFilename(t *testing.T) {
 				t.Errorf("sanitizeFilename(%q) returned empty string", tt.input)
 			}
 		})
+	}
+}
+
+// Blank lines in an extensions file are skipped, not kept as an
+// empty extension.
+func TestParseExtensionsFileSkipsBlankLines(t *testing.T) {
+	t.Parallel()
+	file, err := os.CreateTemp(t.TempDir(), "extensions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("php\n\n.asp\n \n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ret, err := ParseExtensionsFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"php", "asp"}; !reflect.DeepEqual(want, ret) {
+		t.Fatalf("Expected %v but got %v", want, ret)
 	}
 }

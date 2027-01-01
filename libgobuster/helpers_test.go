@@ -538,6 +538,31 @@ func TestSanitizeFilename(t *testing.T) {
 			input:    "NUL",
 			expected: "_NUL",
 		},
+		{
+			name:     "reserved name with multiple trailing dots",
+			input:    "CON..",
+			expected: "_CON",
+		},
+		{
+			name:     "reserved name with trailing space and dot",
+			input:    "CON .",
+			expected: "_CON",
+		},
+		{
+			name:     "reserved name with multiple extensions",
+			input:    "CON.tar.gz",
+			expected: "_CON.tar.gz",
+		},
+		{
+			name:     "reserved name with gobuster output suffix",
+			input:    "CON.a_200.html",
+			expected: "_CON.a_200.html",
+		},
+		{
+			name:     "reserved name with space before extension",
+			input:    "COM1 .txt",
+			expected: "_COM1 .txt",
+		},
 	}
 
 	for _, tt := range tests {

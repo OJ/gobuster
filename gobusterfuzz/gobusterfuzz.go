@@ -6,12 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 
 	"github.com/OJ/gobuster/v3/libgobuster"
@@ -52,32 +50,7 @@ func New(globalopts *libgobuster.Options, opts *OptionsFuzz, logger *libgobuster
 		globalopts: globalopts,
 	}
 
-	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:            opts.Proxy,
-		Timeout:          opts.Timeout,
-		UserAgent:        opts.UserAgent,
-		NoTLSValidation:  opts.NoTLSValidation,
-		RetryOnTimeout:   opts.RetryOnTimeout,
-		RetryAttempts:    opts.RetryAttempts,
-		TLSCertificate:   opts.TLSCertificate,
-		LocalAddr:        opts.LocalAddr,
-		TLSRenegotiation: opts.TLSRenegotiation,
-	}
-
-	httpOpts := libgobuster.HTTPOptions{
-		BasicHTTPOptions:      basicOptions,
-		FollowRedirect:        opts.FollowRedirect,
-		Username:              opts.Username,
-		Password:              opts.Password,
-		Headers:               opts.Headers,
-		NoCanonicalizeHeaders: opts.NoCanonicalizeHeaders,
-		Cookies:               opts.Cookies,
-		Method:                opts.Method,
-		BodyOutputDir:         opts.BodyOutputDir,
-		RateLimitSleep:        opts.RateLimitSleep,
-	}
-
-	h, err := libgobuster.NewHTTPClient(&httpOpts, logger)
+	h, err := libgobuster.NewHTTPClient(&opts.HTTPOptions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +119,7 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 
 	if d.options.BodyOutputDir != "" {
 		requestOptions.ReturnBody = true
+		requestOptions.AllowPartialBody = true
 	}
 
 	// add some debug output
@@ -156,43 +130,9 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 		}
 	}
 
-	tries := 1
-	if d.options.RetryOnTimeout && d.options.RetryAttempts > 0 {
-		// add it so it will be the overall max requests
-		tries += d.options.RetryAttempts
-	}
-
-	var statusCode int
-	var size int64
-	var responseHeaders http.Header
-	var body []byte
-	for i := 1; i <= tries; i++ {
-		var err error
-		statusCode, size, responseHeaders, body, err = d.http.Request(ctx, url, requestOptions)
-		if err != nil {
-			// check if it's a timeout and if we should try again and try again
-			// otherwise the timeout error is raised
-			switch {
-			case os.IsTimeout(err) && i != tries:
-				continue
-			case strings.Contains(err.Error(), "invalid control character in URL"):
-				// put error in error chan, so it's printed out and ignore it
-				// so gobuster will not quit
-				progress.ErrorChan <- err
-				continue
-			default:
-				switch {
-				case errors.Is(err, io.EOF):
-					return nil, libgobuster.ErrEOF
-				case os.IsTimeout(err):
-					return nil, libgobuster.ErrTimeout
-				case errors.Is(err, syscall.ECONNREFUSED):
-					return nil, libgobuster.ErrConnectionRefused
-				}
-				return nil, err
-			}
-		}
-		break
+	statusCode, size, responseHeaders, body, err := d.http.RequestWithRetry(ctx, url, requestOptions)
+	if err != nil {
+		return nil, err
 	}
 
 	if d.options.BodyOutputDir != "" && body != nil {

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -213,6 +214,43 @@ func BenchmarkNewHTTPClient(b *testing.B) {
 		_, err := NewHTTPClient(&o, log)
 		if err != nil {
 			b.Fatalf("Got Error: %v", err)
+		}
+	}
+}
+
+func TestRequestPartialBody(t *testing.T) {
+	t.Parallel()
+	const size = 11 * 1024 * 1024
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(size))
+		_, _ = w.Write(make([]byte, size))
+	}))
+	defer h.Close()
+	u, err := url.Parse(h.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, x := range []struct {
+		method     string
+		opts       RequestOptions
+		wantLength int64
+		wantBody   int
+	}{
+		{http.MethodGet, RequestOptions{}, size, 0},
+		{http.MethodHead, RequestOptions{}, 0, 0},
+		{http.MethodGet, RequestOptions{ReturnBody: true, AllowPartialBody: true}, size, int(defaultMaxResponseBodySize)},
+	} {
+		c, err := NewHTTPClient(&HTTPOptions{Method: x.method}, NewLogger(false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, length, _, body, err := c.Request(t.Context(), *u, x.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != http.StatusOK || length != x.wantLength || len(body) != x.wantBody {
+			t.Errorf("%s %+v: got status %d, length %d, body length %d", x.method, x.opts, status, length, len(body))
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -119,6 +120,16 @@ func lineCounterSlow(r io.Reader) (int, error) {
 		return -1, err
 	}
 	return count, nil
+}
+
+// AddDefaultPort adds the port to the address if it does not contain one.
+// IPv6 addresses can be supplied with or without brackets.
+func AddDefaultPort(address, port string) string {
+	if _, _, err := net.SplitHostPort(address); err == nil {
+		return address
+	}
+	host := strings.TrimSuffix(strings.TrimPrefix(address, "["), "]")
+	return net.JoinHostPort(host, port)
 }
 
 // DefaultUserAgent returns the default user agent to use in HTTP requests

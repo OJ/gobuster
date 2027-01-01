@@ -47,3 +47,25 @@ func TestParseCommonHTTPOptionsAddsMissingScheme(t *testing.T) {
 		})
 	}
 }
+
+func TestParseBasicHTTPOptionsLocalIP(t *testing.T) {
+	t.Parallel()
+	for _, ip := range []string{"127.0.0.1", "::1"} {
+		set := flag.NewFlagSet("test", flag.ContinueOnError)
+		for _, f := range BasicHTTPOptions() {
+			if err := f.Apply(set); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := set.Parse([]string{"--local-ip", ip}); err != nil {
+			t.Fatal(err)
+		}
+		opts, err := ParseBasicHTTPOptions(cli.NewContext(cli.NewApp(), set, nil))
+		if err != nil {
+			t.Fatalf("%s: %v", ip, err)
+		}
+		if got := opts.LocalAddr.IP.String(); got != ip {
+			t.Errorf("expected %s, got %s", ip, got)
+		}
+	}
+}

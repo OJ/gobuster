@@ -27,8 +27,8 @@ func getFlags() []cli.Flag {
 	flags = append(flags, internalcli.GlobalOptions()...)
 	flags = append(flags, internalcli.RateLimitOptions()...)
 	flags = append(flags, []cli.Flag{
-		&cli.StringFlag{Name: "status-codes", Aliases: []string{"s"}, Usage: "Positive status codes (will be overwritten with status-codes-blacklist if set). Can also handle ranges like 200,300-400,404"},
-		&cli.StringFlag{Name: "status-codes-blacklist", Aliases: []string{"b"}, Usage: "Negative status codes (will override status-codes if set). Can also handle ranges like 200,300-400,404.", Value: "404"},
+		&cli.StringFlag{Name: "status-codes", Aliases: []string{"s"}, Usage: "Positive status codes. Disables the default of status-codes-blacklist, can not be used together with it. Can also handle ranges like 200,300-400,404"},
+		&cli.StringFlag{Name: "status-codes-blacklist", Aliases: []string{"b"}, Usage: "Negative status codes. Can not be used together with status-codes. Can also handle ranges like 200,300-400,404.", Value: "404"},
 		&cli.StringFlag{Name: "extensions", Aliases: []string{"x"}, Usage: "File extension(s) to search for"},
 		&cli.StringFlag{Name: "extensions-file", Aliases: []string{"X"}, Usage: "Read file extension(s) to search from the file"},
 		&cli.BoolFlag{Name: "expanded", Aliases: []string{"e"}, Value: false, Usage: "Expanded mode, print full URLs"},
@@ -88,6 +88,10 @@ func run(c *cli.Context) error {
 	pluginOpts.StatusCodesParsed = ret2
 
 	pluginOpts.StatusCodesBlacklist = c.String("status-codes-blacklist")
+	if pluginOpts.StatusCodes != "" && !c.IsSet("status-codes-blacklist") {
+		// the blacklist has a default value which should not conflict with explicitly set status codes
+		pluginOpts.StatusCodesBlacklist = ""
+	}
 	ret3, err := libgobuster.ParseCommaSeparatedInt(pluginOpts.StatusCodesBlacklist)
 	if err != nil {
 		return fmt.Errorf("invalid value for status-codes-blacklist: %w", err)
@@ -95,7 +99,7 @@ func run(c *cli.Context) error {
 	pluginOpts.StatusCodesBlacklistParsed = ret3
 
 	if pluginOpts.StatusCodes != "" && pluginOpts.StatusCodesBlacklist != "" {
-		return fmt.Errorf("status-codes (%q) and status-codes-blacklist (%q) are both set - please set only one. status-codes-blacklist is set by default so you might want to disable it by supplying an empty string",
+		return fmt.Errorf("status-codes (%q) and status-codes-blacklist (%q) are both set - please set only one",
 			pluginOpts.StatusCodes, pluginOpts.StatusCodesBlacklist)
 	}
 

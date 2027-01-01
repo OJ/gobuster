@@ -6,13 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"text/tabwriter"
 
 	"github.com/OJ/gobuster/v3/libgobuster"
@@ -45,32 +42,7 @@ func New(globalopts *libgobuster.Options, opts *OptionsVhost, logger *libgobuste
 		globalopts: globalopts,
 	}
 
-	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:            opts.Proxy,
-		Timeout:          opts.Timeout,
-		UserAgent:        opts.UserAgent,
-		NoTLSValidation:  opts.NoTLSValidation,
-		RetryOnTimeout:   opts.RetryOnTimeout,
-		RetryAttempts:    opts.RetryAttempts,
-		TLSCertificate:   opts.TLSCertificate,
-		LocalAddr:        opts.LocalAddr,
-		TLSRenegotiation: opts.TLSRenegotiation,
-	}
-
-	httpOpts := libgobuster.HTTPOptions{
-		BasicHTTPOptions:      basicOptions,
-		FollowRedirect:        opts.FollowRedirect,
-		Username:              opts.Username,
-		Password:              opts.Password,
-		Headers:               opts.Headers,
-		NoCanonicalizeHeaders: opts.NoCanonicalizeHeaders,
-		Cookies:               opts.Cookies,
-		Method:                opts.Method,
-		BodyOutputDir:         opts.BodyOutputDir,
-		RateLimitSleep:        opts.RateLimitSleep,
-	}
-
-	h, err := libgobuster.NewHTTPClient(&httpOpts, logger)
+	h, err := libgobuster.NewHTTPClient(&opts.HTTPOptions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -99,15 +71,7 @@ func (v *GobusterVhost) PreRun(ctx context.Context, pr *libgobuster.Progress) er
 	// request default vhost for normalBody
 	_, _, _, body, err := v.http.Request(ctx, *v.options.URL, libgobuster.RequestOptions{ReturnBody: true, Progress: pr})
 	if err != nil {
-		switch {
-		case errors.Is(err, io.EOF):
-			return libgobuster.ErrEOF
-		case os.IsTimeout(err):
-			return libgobuster.ErrTimeout
-		case errors.Is(err, syscall.ECONNREFUSED):
-			return libgobuster.ErrConnectionRefused
-		}
-		return fmt.Errorf("unable to connect to %s: %w", v.options.URL, err)
+		return libgobuster.ConnectionError(v.options.URL.String(), err)
 	}
 	v.normalBody = body
 
@@ -115,15 +79,7 @@ func (v *GobusterVhost) PreRun(ctx context.Context, pr *libgobuster.Progress) er
 	subdomain := fmt.Sprintf("%s.%s", uuid.New(), v.domain)
 	_, _, _, body, err = v.http.Request(ctx, *v.options.URL, libgobuster.RequestOptions{Host: subdomain, ReturnBody: true, Progress: pr})
 	if err != nil {
-		switch {
-		case errors.Is(err, io.EOF):
-			return libgobuster.ErrEOF
-		case os.IsTimeout(err):
-			return libgobuster.ErrTimeout
-		case errors.Is(err, syscall.ECONNREFUSED):
-			return libgobuster.ErrConnectionRefused
-		}
-		return fmt.Errorf("unable to connect to %s: %w", v.options.URL, err)
+		return libgobuster.ConnectionError(v.options.URL.String(), err)
 	}
 	v.abnormalBody = body
 	return nil
@@ -163,43 +119,9 @@ func (v *GobusterVhost) ProcessWord(ctx context.Context, word string, progress *
 		}
 	}
 
-	tries := 1
-	if v.options.RetryOnTimeout && v.options.RetryAttempts > 0 {
-		// add it so it will be the overall max requests
-		tries += v.options.RetryAttempts
-	}
-
-	var statusCode int
-	var size int64
-	var header http.Header
-	var body []byte
-	for i := 1; i <= tries; i++ {
-		var err error
-		statusCode, size, header, body, err = v.http.Request(ctx, *v.options.URL, libgobuster.RequestOptions{Host: subdomain, ReturnBody: true})
-		if err != nil {
-			// check if it's a timeout and if we should try again and try again
-			// otherwise the timeout error is raised
-			switch {
-			case os.IsTimeout(err) && i != tries:
-				continue
-			case strings.Contains(err.Error(), "invalid control character in URL"):
-				// put error in error chan, so it's printed out and ignore it
-				// so gobuster will not quit
-				progress.ErrorChan <- err
-				continue
-			default:
-				switch {
-				case errors.Is(err, io.EOF):
-					return nil, libgobuster.ErrEOF
-				case os.IsTimeout(err):
-					return nil, libgobuster.ErrTimeout
-				case errors.Is(err, syscall.ECONNREFUSED):
-					return nil, libgobuster.ErrConnectionRefused
-				}
-				return nil, err
-			}
-		}
-		break
+	statusCode, size, header, body, err := v.http.RequestWithRetry(ctx, *v.options.URL, libgobuster.RequestOptions{Host: subdomain, ReturnBody: true, Progress: progress})
+	if err != nil {
+		return nil, err
 	}
 
 	if v.options.BodyOutputDir != "" && body != nil {

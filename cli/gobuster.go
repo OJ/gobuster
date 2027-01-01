@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/OJ/gobuster/v3/libgobuster"
@@ -18,6 +20,9 @@ const (
 	cliProgressUpdate = 500 * time.Millisecond
 )
 
+// ErrInterrupted is returned if the run was stopped before it was finished
+var ErrInterrupted = errors.New("interrupted")
+
 // resultWorker outputs the results as they come in. This needs to be a range and should not handle
 // the context so the channel always has a receiver and libgobuster will not block.
 func resultWorker(g *libgobuster.Gobuster, filename string, wg *sync.WaitGroup) {
@@ -26,7 +31,12 @@ func resultWorker(g *libgobuster.Gobuster, filename string, wg *sync.WaitGroup) 
 	var f *os.File
 	var err error
 	if filename != "" {
-		f, err = os.Create(filename)
+		flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+		if g.Opts.WordlistOffset > 0 {
+			// keep the results of the previous run when resuming
+			flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
+		}
+		f, err = os.OpenFile(filename, flags, 0o666) // nolint:gosec
 		if err != nil {
 			g.Logger.Fatalf("error on creating output file: %v", err)
 		}
@@ -146,7 +156,19 @@ func Gobuster(ctx context.Context, opts *libgobuster.Options, plugin libgobuster
 		return errors.New("please provide a valid plugin")
 	}
 
-	ctxCancel, cancel := context.WithCancel(ctx)
+	// Registered here and not in main so the password prompt can still be aborted
+	ctxSignal, stopSignal := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignal()
+	stopAfterFunc := context.AfterFunc(ctxSignal, func() {
+		// restore the default behavior so a second signal exits immediately
+		stopSignal()
+		if !opts.Quiet {
+			log.Warn("stopping, press Ctrl+C again to exit immediately")
+		}
+	})
+	defer stopAfterFunc()
+
+	ctxCancel, cancel := context.WithCancel(ctxSignal)
 	defer cancel()
 
 	gobuster, err := libgobuster.NewGobuster(opts, plugin, log)
@@ -212,6 +234,13 @@ func Gobuster(ctx context.Context, opts *libgobuster.Options, plugin libgobuster
 	// Late error checking to finish all threads
 	if err != nil {
 		return err
+	}
+
+	if ctxSignal.Err() != nil {
+		if offset := gobuster.ResumeOffset(); offset > 0 && opts.Wordlist != "-" && !opts.Quiet {
+			log.Infof("to resume this run use --wordlist-offset %d", offset)
+		}
+		return ErrInterrupted
 	}
 
 	if !opts.Quiet {

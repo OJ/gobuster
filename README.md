@@ -329,6 +329,9 @@ gobuster gcs -w company-names.txt -v
 # Save results to file
 gobuster dir -u https://example.com -w wordlist.txt -o results.txt
 
+# Resume an interrupted run, new results are appended to the output file
+gobuster dir -u https://example.com -w wordlist.txt -o results.txt --wordlist-offset 1000
+
 # Use quiet mode for clean output
 gobuster dir -u https://example.com -w wordlist.txt -q
 ```
@@ -358,6 +361,16 @@ _Remember: Always test responsibly and with proper authorization._
 - Add option to filter body by regex
 - Add option to save response bodies
 - Allow comma in Header values passed via the CLI
+- Fix the wildcard check in `dir` mode, which never triggered without a regex. `--force` now also skips this check
+- Report big or slow files in `dir` and `fuzz` mode instead of treating them as a timeout
+- Fix empty request bodies on retries in `fuzz` mode
+- Fix `--local-ip` with IPv4 addresses
+- Respect `--interface`, `--local-ip` and `--tls-renegotiation` in `s3` mode
+- Show file sizes and report unreachable servers in `tftp` mode
+- Support IPv6 addresses without a port for `--resolver` and the TFTP `--server`
+- `--status-codes` can be used without disabling the default `--status-codes-blacklist`
+- Stop gracefully on Ctrl+C and print the `--wordlist-offset` needed to resume
+- Append to the output file instead of overwriting it if `--wordlist-offset` is used
 
 </details>
 

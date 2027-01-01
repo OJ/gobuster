@@ -7,7 +7,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/pin/tftp/v3 v3.2.0
 	github.com/urfave/cli/v2 v2.27.7
-	go.uber.org/automaxprocs v1.6.0
 	golang.org/x/term v0.49.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )

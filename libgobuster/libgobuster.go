@@ -32,10 +32,12 @@ type Gobuster struct {
 	Logger   *Logger
 	plugin   GobusterPlugin
 	Progress *Progress
+	lines    *lineTracker
 }
 
 type Guess struct {
 	word              string
+	line              int
 	discoverOnSuccess bool
 }
 
@@ -69,6 +71,7 @@ func NewGobuster(opts *Options, plugin GobusterPlugin, logger *Logger) (*Gobuste
 	g.plugin = plugin
 	g.Logger = logger
 	g.Progress = NewProgress()
+	g.lines = newLineTracker()
 
 	return &g, nil
 }
@@ -89,7 +92,8 @@ func (g *Gobuster) worker(ctx context.Context, guessChan <-chan *Guess, successC
 
 			// Mode-specific processing
 			res, err := g.plugin.ProcessWord(ctx, guess.word, g.Progress)
-			if err != nil {
+			// errors caused by stopping the run are not worth reporting
+			if err != nil && ctx.Err() == nil {
 				// do not exit and continue
 				g.Progress.ErrorChan <- fmt.Errorf("error on word %s: %w", guess.word, err)
 			}
@@ -105,6 +109,10 @@ func (g *Gobuster) worker(ctx context.Context, guessChan <-chan *Guess, successC
 				}
 			}
 
+			// a canceled request was not really processed
+			if ctx.Err() == nil {
+				g.lines.done(guess.line)
+			}
 			g.Progress.incrementRequests()
 
 			select {
@@ -115,9 +123,10 @@ func (g *Gobuster) worker(ctx context.Context, guessChan <-chan *Guess, successC
 	}
 }
 
-func feed(ctx context.Context, guessChan chan<- *Guess, words []string, discoverOnSuccess bool) {
+// feed sends the words to the workers. The words need to be added to the line tracker beforehand.
+func feed(ctx context.Context, guessChan chan<- *Guess, words []string, line int, discoverOnSuccess bool) {
 	for _, w := range words {
-		guess := &Guess{word: w, discoverOnSuccess: discoverOnSuccess}
+		guess := &Guess{word: w, line: line, discoverOnSuccess: discoverOnSuccess}
 		// Prioritize stopping when the context is done
 		select {
 		case <-ctx.Done():
@@ -133,10 +142,10 @@ func feed(ctx context.Context, guessChan chan<- *Guess, words []string, discover
 	}
 }
 
-func (g *Gobuster) feeder(ctx context.Context, guessChan chan<- *Guess, words []string, discoverOnSuccess bool, wg *sync.WaitGroup) {
+func (g *Gobuster) feeder(ctx context.Context, guessChan chan<- *Guess, words []string, line int, discoverOnSuccess bool, wg *sync.WaitGroup) {
 	defer wg.Done()
 
-	feed(ctx, guessChan, words, discoverOnSuccess)
+	feed(ctx, guessChan, words, line, discoverOnSuccess)
 }
 
 func (g *Gobuster) feedWordlist(ctx context.Context, guessChan chan<- *Guess, wordlist *Wordlist, scanDone chan<- error, wg *sync.WaitGroup) {
@@ -144,6 +153,8 @@ func (g *Gobuster) feedWordlist(ctx context.Context, guessChan chan<- *Guess, wo
 	defer func() { scanDone <- wordlist.scanner.Err() }()
 
 	for wordlist.scanner.Scan() {
+		line := g.lines.begin()
+
 		// Prioritize stopping when the context is done
 		select {
 		case <-ctx.Done():
@@ -159,35 +170,31 @@ func (g *Gobuster) feedWordlist(ctx context.Context, guessChan chan<- *Guess, wo
 			g.Progress.IncrementTotalRequests(wordlist.guessesPerLine)
 		case wordlist.isStream && len(word) == 0:
 			// Skip empty lines without incrementing
+			g.lines.done(line)
 			continue
 		case len(word) == 0:
 			// Skip empty lines removing expected work
 			g.Progress.IncrementTotalRequests(-1 * wordlist.guessesPerLine)
+			g.lines.done(line)
 			continue
 		}
 
+		words := []string{word}
 		if len(g.Opts.Patterns) > 0 {
-			for _, w := range g.processPatterns(word) {
-				guess := &Guess{word: w, discoverOnSuccess: true}
-				select {
-				case <-ctx.Done():
-					return
-				case guessChan <- guess:
-				}
-
-				feed(ctx, guessChan, g.plugin.AdditionalWords(w), true)
-			}
-		} else {
-			guess := &Guess{word: word, discoverOnSuccess: true}
-
-			select {
-			case <-ctx.Done():
-				return
-			case guessChan <- guess:
-			}
-
-			feed(ctx, guessChan, g.plugin.AdditionalWords(word), true)
+			words = g.processPatterns(word)
 		}
+
+		for _, w := range words {
+			guesses := append([]string{w}, g.plugin.AdditionalWords(w)...)
+			g.lines.add(line, len(guesses))
+			feed(ctx, guessChan, guesses, line, true)
+		}
+
+		// keep the line pending if it was only partially fed
+		if ctx.Err() != nil {
+			return
+		}
+		g.lines.done(line)
 	}
 }
 
@@ -213,8 +220,12 @@ func (g *Gobuster) getWordlist(wordlist io.ReadSeeker) (*Wordlist, error) {
 		return nil, fmt.Errorf("failed to get number of lines: %w", err)
 	}
 
-	if lines-g.Opts.WordlistOffset <= 0 {
-		return nil, errors.New("offset is greater than the number of lines in the wordlist")
+	if lines == 0 {
+		return nil, errors.New("the wordlist is empty")
+	}
+
+	if g.Opts.WordlistOffset >= lines {
+		return nil, fmt.Errorf("offset %d skips the whole wordlist, it only contains %d lines", g.Opts.WordlistOffset, lines)
 	}
 
 	g.Progress.IncrementTotalRequests(lines * guessesPerLine)
@@ -240,6 +251,7 @@ func (g *Gobuster) getWordlist(wordlist io.ReadSeeker) (*Wordlist, error) {
 			return nil, errors.New("failed to skip lines in wordlist")
 		}
 	}
+	g.lines.skip(g.Opts.WordlistOffset)
 
 	return &Wordlist{scanner: wordlistScanner, guessesPerLine: guessesPerLine, isStream: false}, nil
 }
@@ -323,15 +335,17 @@ ListenForMore:
 				discoverWords := g.plugin.AdditionalSuccessWords(successGuess.word)
 				if len(discoverWords) > 0 {
 					g.Progress.IncrementTotalRequests(len(discoverWords))
+					g.lines.add(successGuess.line, len(discoverWords))
 					feederGroup.Add(1)
-					go g.feeder(feederCtx, guessChan, discoverWords, false, &feederGroup)
+					go g.feeder(feederCtx, guessChan, discoverWords, successGuess.line, false, &feederGroup)
 				}
 
 				patternDiscoverWords := g.processDiscoverPatterns(successGuess.word)
 				if len(patternDiscoverWords) > 0 {
 					g.Progress.IncrementTotalRequests(len(patternDiscoverWords))
+					g.lines.add(successGuess.line, len(patternDiscoverWords))
 					feederGroup.Add(1)
-					go g.feeder(feederCtx, guessChan, patternDiscoverWords, false, &feederGroup)
+					go g.feeder(feederCtx, guessChan, patternDiscoverWords, successGuess.line, false, &feederGroup)
 				}
 			}
 		case <-time.After(200 * time.Millisecond):
@@ -359,6 +373,13 @@ ListenForMore:
 	}
 
 	return nil
+}
+
+// ResumeOffset returns the wordlist offset from which an interrupted run can be
+// resumed without skipping words. Some words might be tried again. It should
+// only be called after Run returned.
+func (g *Gobuster) ResumeOffset() int {
+	return g.lines.offset()
 }
 
 // GetConfigString returns the current config as a printable string

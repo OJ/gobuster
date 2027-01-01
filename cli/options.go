@@ -103,15 +103,13 @@ func ParseBasicHTTPOptions(c *cli.Context) (libgobuster.BasicHTTPOptions, error)
 		}
 		opts.LocalAddr = a
 	case localIP != "":
-		if !strings.Contains(localIP, ":") {
-			localIP = fmt.Sprintf("%s:0", localIP)
-		}
 		a, err := net.ResolveIPAddr("ip", localIP)
 		if err != nil {
 			return opts, err
 		}
 		localTCPAddr := net.TCPAddr{
-			IP: a.IP,
+			IP:   a.IP,
+			Zone: a.Zone,
 		}
 		opts.LocalAddr = &localTCPAddr
 	}
@@ -243,7 +241,7 @@ func GlobalOptions() []cli.Flag {
 		&cli.StringFlag{Name: "wordlist", Aliases: []string{"w"}, Usage: "Path to the wordlist. Set to - to use STDIN.", Required: true},
 		&cli.DurationFlag{Name: "delay", Aliases: []string{"d"}, Usage: "Time each thread waits between requests (e.g. 1500ms)"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 10, Usage: "Number of concurrent threads"},
-		&cli.IntFlag{Name: "wordlist-offset", Aliases: []string{"wo"}, Value: 0, Usage: "Resume from a given position in the wordlist"},
+		&cli.IntFlag{Name: "wordlist-offset", Aliases: []string{"wo"}, Value: 0, Usage: "Resume from a given position in the wordlist. If an output file is set, results are appended to it"},
 		&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Usage: "Output file to write results to (defaults to stdout)"},
 		&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Value: false, Usage: "Don't print the banner and other noise"},
 		&cli.BoolFlag{Name: "no-progress", Aliases: []string{"np"}, Value: false, Usage: "Don't display progress"},

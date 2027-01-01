@@ -589,3 +589,19 @@ func TestParseExtensionsFileSkipsBlankLines(t *testing.T) {
 		t.Fatalf("Expected %v but got %v", want, ret)
 	}
 }
+
+func TestAddDefaultPort(t *testing.T) {
+	t.Parallel()
+	for address, want := range map[string]string{
+		"example.com":      "example.com:53",
+		"example.com:5353": "example.com:5353",
+		"127.0.0.1":        "127.0.0.1:53",
+		"::1":              "[::1]:53",
+		"[::1]":            "[::1]:53",
+		"[::1]:5353":       "[::1]:5353",
+	} {
+		if got := AddDefaultPort(address, "53"); got != want {
+			t.Errorf("%s: expected %s, got %s", address, want, got)
+		}
+	}
+}

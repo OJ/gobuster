@@ -35,11 +35,9 @@ type GobusterDNS struct {
 }
 
 func newCustomDialer(server string, protocol string) func(ctx context.Context, network, address string) (net.Conn, error) {
+	server = libgobuster.AddDefaultPort(server, "53")
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		d := net.Dialer{}
-		if !strings.Contains(server, ":") {
-			server = fmt.Sprintf("%s:53", server)
-		}
 		return d.DialContext(ctx, protocol, server)
 	}
 }

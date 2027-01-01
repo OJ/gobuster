@@ -6,12 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"unicode/utf8"
 
@@ -66,32 +63,7 @@ func New(globalopts *libgobuster.Options, opts *OptionsDir, logger *libgobuster.
 		globalopts: globalopts,
 	}
 
-	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:            opts.Proxy,
-		Timeout:          opts.Timeout,
-		UserAgent:        opts.UserAgent,
-		NoTLSValidation:  opts.NoTLSValidation,
-		RetryOnTimeout:   opts.RetryOnTimeout,
-		RetryAttempts:    opts.RetryAttempts,
-		TLSCertificate:   opts.TLSCertificate,
-		TLSRenegotiation: opts.TLSRenegotiation,
-		LocalAddr:        opts.LocalAddr,
-	}
-
-	httpOpts := libgobuster.HTTPOptions{
-		BasicHTTPOptions:      basicOptions,
-		FollowRedirect:        opts.FollowRedirect,
-		Username:              opts.Username,
-		Password:              opts.Password,
-		Headers:               opts.Headers,
-		NoCanonicalizeHeaders: opts.NoCanonicalizeHeaders,
-		Cookies:               opts.Cookies,
-		Method:                opts.Method,
-		BodyOutputDir:         opts.BodyOutputDir,
-		RateLimitSleep:        opts.RateLimitSleep,
-	}
-
-	h, err := libgobuster.NewHTTPClient(&httpOpts, logger)
+	h, err := libgobuster.NewHTTPClient(&opts.HTTPOptions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +89,30 @@ func (d *GobusterDir) regexBodyIsAMatch(body []byte) bool {
 	}
 }
 
+// statusIsAMatch checks the status code against the configured status codes
+func (d *GobusterDir) statusIsAMatch(statusCode int) (bool, error) {
+	switch {
+	case d.options.StatusCodesBlacklistParsed.Length() > 0:
+		return !d.options.StatusCodesBlacklistParsed.Contains(statusCode), nil
+	case d.options.StatusCodesParsed.Length() > 0:
+		return d.options.StatusCodesParsed.Contains(statusCode), nil
+	default:
+		return false, errors.New("StatusCodes and StatusCodesBlacklist are both not set which should not happen")
+	}
+}
+
+// preRunFailed returns the error, or only prints a warning if force is set
+func (d *GobusterDir) preRunFailed(pr *libgobuster.Progress, err error) error {
+	if !d.options.Force {
+		return err
+	}
+	pr.MessageChan <- libgobuster.Message{
+		Level:   libgobuster.LevelWarn,
+		Message: fmt.Sprintf("PreRun failed with error: %s. Continuing because force is set.", err),
+	}
+	return nil
+}
+
 // PreRun is the pre run implementation of gobusterdir
 func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) error {
 	// add trailing slash
@@ -126,24 +122,8 @@ func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) erro
 
 	_, _, _, _, err := d.http.Request(ctx, *d.options.URL, libgobuster.RequestOptions{Progress: pr})
 	if err != nil {
-		var retErr error
-		switch {
-		case errors.Is(err, io.EOF):
-			retErr = libgobuster.ErrEOF
-		case os.IsTimeout(err):
-			retErr = libgobuster.ErrTimeout
-		case errors.Is(err, syscall.ECONNREFUSED):
-			retErr = libgobuster.ErrConnectionRefused
-		default:
-			retErr = fmt.Errorf("unable to connect to %s: %w", d.options.URL, err)
-		}
-		if !d.options.Force {
-			return retErr
-		}
-		// if force is set, we continue even if the preRun fails
-		pr.MessageChan <- libgobuster.Message{
-			Level:   libgobuster.LevelWarn,
-			Message: fmt.Sprintf("PreRun failed with error: %s. Continuing because force is set.", retErr),
+		if err := d.preRunFailed(pr, libgobuster.ConnectionError(d.options.URL.String(), err)); err != nil {
+			return err
 		}
 	}
 
@@ -154,27 +134,14 @@ func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) erro
 		url.Path = fmt.Sprintf("%s/", url.Path)
 	}
 
-	wildcardResp, wildcardLength, wildcardHeader, wildcardBody, err := d.http.Request(ctx, url, libgobuster.RequestOptions{ReturnBody: true, Progress: pr})
+	wildcardResp, wildcardLength, wildcardHeader, wildcardBody, err := d.http.Request(ctx, url, libgobuster.RequestOptions{ReturnBody: true, AllowPartialBody: true, Progress: pr})
 	if err != nil {
-		var retErr error
-		switch {
-		case errors.Is(err, io.EOF):
-			retErr = libgobuster.ErrEOF
-		case os.IsTimeout(err):
-			retErr = libgobuster.ErrTimeout
-		case errors.Is(err, syscall.ECONNREFUSED):
-			retErr = libgobuster.ErrConnectionRefused
-		default:
-			retErr = fmt.Errorf("unable to connect to %s: %w", url.String(), err)
-		}
-		if !d.options.Force {
-			return retErr
-		}
-		// if force is set, we continue even if the preRun fails
-		pr.MessageChan <- libgobuster.Message{
-			Level:   libgobuster.LevelWarn,
-			Message: fmt.Sprintf("PreRun failed with error: %s. Continuing because force is set.", retErr),
-		}
+		return d.preRunFailed(pr, libgobuster.ConnectionError(url.String(), err))
+	}
+
+	if wildcardResp == 0 {
+		// the run was canceled
+		return nil
 	}
 
 	if d.options.ExcludeLengthParsed.Contains(int(wildcardLength)) {
@@ -182,23 +149,14 @@ func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) erro
 		return nil
 	}
 
-	switch {
-	case d.options.StatusCodesBlacklistParsed.Length() > 0:
-		if !d.options.StatusCodesBlacklistParsed.Contains(wildcardResp) {
-			if d.regexBodyIsAMatch(wildcardBody) {
-				return nil
-			}
-			return &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")}
-		}
-	case d.options.StatusCodesParsed.Length() > 0:
-		if d.options.StatusCodesParsed.Contains(wildcardResp) {
-			if d.regexBodyIsAMatch(wildcardBody) {
-				return nil
-			}
-			return &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")}
-		}
-	default:
-		return errors.New("StatusCodes and StatusCodesBlacklist are both not set which should not happen")
+	statusMatch, err := d.statusIsAMatch(wildcardResp)
+	if err != nil {
+		return err
+	}
+
+	// a non existing url would be reported as a result, so every word would be a false positive
+	if statusMatch && d.regexBodyIsAMatch(wildcardBody) {
+		return d.preRunFailed(pr, &WildcardError{url: url.String(), statusCode: wildcardResp, length: wildcardLength, location: wildcardHeader.Get("Location")})
 	}
 
 	return nil
@@ -264,48 +222,15 @@ func (d *GobusterDir) ProcessWord(ctx context.Context, word string, progress *li
 		}
 	}
 
-	tries := 1
-	if d.options.RetryOnTimeout && d.options.RetryAttempts > 0 {
-		// add it so it will be the overall max requests
-		tries += d.options.RetryAttempts
-	}
-
-	var statusCode int
-	var size int64
-	var header http.Header
-	var body []byte
-
 	requestOptions := libgobuster.RequestOptions{Progress: progress}
 	if d.options.Regex != nil || d.options.BodyOutputDir != "" {
 		requestOptions.ReturnBody = true
+		requestOptions.AllowPartialBody = true
 	}
 
-	for i := 1; i <= tries; i++ {
-		var err error
-		statusCode, size, header, body, err = d.http.Request(ctx, url, requestOptions)
-		if err != nil {
-			// check if it's a timeout and if we should try again and try again
-			// otherwise the timeout error is raised
-			if os.IsTimeout(err) && i != tries {
-				continue
-			} else if strings.Contains(err.Error(), "invalid control character in URL") {
-				// put error in error chan, so it's printed out and ignore it
-				// so gobuster will not quit
-				progress.ErrorChan <- err
-				continue
-			}
-
-			switch {
-			case errors.Is(err, io.EOF):
-				return nil, libgobuster.ErrEOF
-			case os.IsTimeout(err):
-				return nil, libgobuster.ErrTimeout
-			case errors.Is(err, syscall.ECONNREFUSED):
-				return nil, libgobuster.ErrConnectionRefused
-			}
-			return nil, err
-		}
-		break
+	statusCode, size, header, body, err := d.http.RequestWithRetry(ctx, url, requestOptions)
+	if err != nil {
+		return nil, err
 	}
 
 	if d.options.BodyOutputDir != "" && body != nil {
@@ -321,22 +246,12 @@ func (d *GobusterDir) ProcessWord(ctx context.Context, word string, progress *li
 	}
 
 	if statusCode != 0 {
-		resultStatus := false
-
-		switch {
-		case d.options.StatusCodesBlacklistParsed.Length() > 0:
-			if !d.options.StatusCodesBlacklistParsed.Contains(statusCode) {
-				resultStatus = d.regexBodyIsAMatch(body)
-			}
-		case d.options.StatusCodesParsed.Length() > 0:
-			if d.options.StatusCodesParsed.Contains(statusCode) {
-				resultStatus = d.regexBodyIsAMatch(body)
-			}
-		default:
-			return nil, errors.New("StatusCodes and StatusCodesBlacklist are both not set which should not happen")
+		statusMatch, err := d.statusIsAMatch(statusCode)
+		if err != nil {
+			return nil, err
 		}
 
-		if resultStatus && !d.options.ExcludeLengthParsed.Contains(int(size)) {
+		if statusMatch && d.regexBodyIsAMatch(body) && !d.options.ExcludeLengthParsed.Contains(int(size)) {
 			path := fmt.Sprintf("%-20s", entity)
 			if d.options.Expanded {
 				// expanded mode should show the full url

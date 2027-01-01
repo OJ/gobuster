@@ -58,7 +58,7 @@ func BenchmarkVhostMode(b *testing.B) {
 	oldStdout := os.Stdout
 	oldStderr := os.Stderr
 	defer func(out, err *os.File) { os.Stdout = out; os.Stderr = err }(oldStdout, oldStderr)
-	devnull, err := os.Open(os.DevNull)
+	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		b.Fatalf("could not get devnull %v", err)
 	}

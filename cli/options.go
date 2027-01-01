@@ -145,7 +145,8 @@ func ParseCommonHTTPOptions(c *cli.Context) (libgobuster.HTTPOptions, error) {
 	opts.BasicHTTPOptions = basic
 
 	urlInput := c.String("url")
-	if !strings.HasPrefix(urlInput, "http") {
+	schemeEnd := strings.Index(urlInput, "://")
+	if schemeEnd <= 0 || strings.ContainsAny(urlInput[:schemeEnd], "/?#") {
 		// check to see if a port was specified
 		re := regexp.MustCompile(`^[^/]+:(\d+)`)
 		match := re.FindStringSubmatch(urlInput)

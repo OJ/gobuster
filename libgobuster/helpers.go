@@ -135,7 +135,11 @@ func ParseExtensions(extensions string) (Set[string], error) {
 	for _, e := range strings.Split(extensions, ",") {
 		e = strings.TrimSpace(e)
 		// remove leading . from extensions
-		ret.Add(strings.TrimPrefix(e, "."))
+		e = strings.TrimPrefix(e, ".")
+		if e == "" {
+			continue
+		}
+		ret.Add(e)
 	}
 	return ret, nil
 }
@@ -154,7 +158,11 @@ func ParseExtensionsFile(file string) ([]string, error) {
 		e := scanner.Text()
 		e = strings.TrimSpace(e)
 		// remove leading . from extensions
-		ret = append(ret, strings.TrimPrefix(e, "."))
+		e = strings.TrimPrefix(e, ".")
+		if e == "" {
+			continue
+		}
+		ret = append(ret, e)
 	}
 
 	if err := scanner.Err(); err != nil {

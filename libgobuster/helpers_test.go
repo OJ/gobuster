@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -280,6 +281,7 @@ func TestParseExtensions(t *testing.T) {
 		{"Spaces", "php, asp , txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Double extensions", "php,asp,txt,php,asp,txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Leading dot", ".php,asp,.txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
+		{"Empty entries and trailing comma", "php,, ,.,html,", Set[string]{Set: map[string]bool{"php": true, "html": true}}, ""},
 		{"Empty string", "", NewSet[string](), "invalid extension string provided"},
 	}
 
@@ -295,6 +297,25 @@ func TestParseExtensions(t *testing.T) {
 				t.Fatalf("Expected %v but got %v", x.expectedExtensions, ret)
 			}
 		})
+	}
+}
+
+func TestParseExtensionsFile(t *testing.T) {
+	t.Parallel()
+	extFile := filepath.Join(t.TempDir(), "extensions.txt")
+	content := ".php\n\n   \n.\nasp\n  .txt  \n"
+	if err := os.WriteFile(extFile, []byte(content), 0o600); err != nil {
+		t.Fatalf("Failed to write temp extensions file: %v", err)
+	}
+
+	got, err := ParseExtensionsFile(extFile)
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+
+	want := []string{"php", "asp", "txt"}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatalf("Expected %v but got %v", want, got)
 	}
 }
 
@@ -357,6 +378,7 @@ func BenchmarkParseExtensions(b *testing.B) {
 		{"Spaces", "php, asp , txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Double extensions", "php,asp,txt,php,asp,txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
 		{"Leading dot", ".php,asp,.txt", Set[string]{Set: map[string]bool{"php": true, "asp": true, "txt": true}}, ""},
+		{"Empty entries and trailing comma", "php,, ,.,html,", Set[string]{Set: map[string]bool{"php": true, "html": true}}, ""},
 		{"Empty string", "", NewSet[string](), "invalid extension string provided"},
 	}
 

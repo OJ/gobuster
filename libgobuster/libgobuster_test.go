@@ -2,6 +2,7 @@ package libgobuster
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -57,12 +58,12 @@ func TestRunReturnsOversizedWordlistLineError(t *testing.T) {
 func TestNewGobusterRejectsNonPositiveThreads(t *testing.T) {
 	t.Parallel()
 	for _, threads := range []int{0, -1} {
-		if _, err := NewGobuster(&Options{Threads: threads}, testPlugin{}, NewLogger(false)); err == nil || err.Error() != "threads must be bigger than 0" {
-			t.Errorf("Threads=%d: error = %v, want threads error", threads, err)
+		if _, err := NewGobuster(&Options{Threads: threads}, testPlugin{}, NewLogger(false)); !errors.Is(err, ErrInvalidThreads) || err.Error() != "threads must be bigger than 0" {
+			t.Errorf("Threads=%d: error = %v, want ErrInvalidThreads", threads, err)
 		}
 	}
-	if _, err := NewGobuster(nil, testPlugin{}, NewLogger(false)); err == nil || err.Error() != "please provide valid options" {
-		t.Errorf("nil options: error = %v, want options error", err)
+	if _, err := NewGobuster(nil, testPlugin{}, NewLogger(false)); !errors.Is(err, ErrInvalidOptions) || err.Error() != "please provide valid options" {
+		t.Errorf("nil options: error = %v, want ErrInvalidOptions", err)
 	}
 }
 
@@ -73,11 +74,11 @@ func TestRunRejectsInvalidMutatedOptions(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		mutate  func(*Gobuster)
-		wantErr string
+		wantErr error
 	}{
-		{"zero threads", func(g *Gobuster) { g.Opts.Threads = 0 }, "threads must be bigger than 0"},
-		{"negative threads", func(g *Gobuster) { g.Opts.Threads = -1 }, "threads must be bigger than 0"},
-		{"nil options", func(g *Gobuster) { g.Opts = nil }, "please provide valid options"},
+		{"zero threads", func(g *Gobuster) { g.Opts.Threads = 0 }, ErrInvalidThreads},
+		{"negative threads", func(g *Gobuster) { g.Opts.Threads = -1 }, ErrInvalidThreads},
+		{"nil options", func(g *Gobuster) { g.Opts = nil }, ErrInvalidOptions},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -99,8 +100,8 @@ func TestRunRejectsInvalidMutatedOptions(t *testing.T) {
 			}()
 			select {
 			case err := <-done:
-				if err == nil || err.Error() != tt.wantErr {
-					t.Fatalf("Run error = %v, want %q", err, tt.wantErr)
+				if !errors.Is(err, tt.wantErr) || err.Error() != tt.wantErr.Error() {
+					t.Fatalf("Run error = %v, want %v", err, tt.wantErr)
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("Run or channel consumers hung")

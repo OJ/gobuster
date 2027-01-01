@@ -50,10 +50,10 @@ type Wordlist struct {
 // can also mutate the exported Opts after construction.
 func validateOptions(opts *Options) error {
 	if opts == nil {
-		return errors.New("please provide valid options")
+		return ErrInvalidOptions
 	}
 	if opts.Threads <= 0 {
-		return errors.New("threads must be bigger than 0")
+		return ErrInvalidThreads
 	}
 	return nil
 }

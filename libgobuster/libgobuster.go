@@ -45,8 +45,25 @@ type Wordlist struct {
 	isStream       bool
 }
 
+// validateOptions rejects options libgobuster cannot run with. The CLI
+// already rejects non-positive threads; this guards library callers, who
+// can also mutate the exported Opts after construction.
+func validateOptions(opts *Options) error {
+	if opts == nil {
+		return ErrInvalidOptions
+	}
+	if opts.Threads <= 0 {
+		return ErrInvalidThreads
+	}
+	return nil
+}
+
 // NewGobuster returns a new Gobuster object
 func NewGobuster(opts *Options, plugin GobusterPlugin, logger *Logger) (*Gobuster, error) {
+	if err := validateOptions(opts); err != nil {
+		return nil, err
+	}
+
 	var g Gobuster
 	g.Opts = opts
 	g.plugin = plugin
@@ -233,6 +250,13 @@ func (g *Gobuster) Run(ctx context.Context) error {
 	defer close(g.Progress.ResultChan)
 	defer close(g.Progress.ErrorChan)
 	defer close(g.Progress.MessageChan)
+
+	// Opts is exported and may have been changed since NewGobuster.
+	// The deferred channel closes above must run so consumers ranging
+	// over the progress channels can finish.
+	if err := validateOptions(g.Opts); err != nil {
+		return err
+	}
 
 	if err := g.plugin.PreRun(ctx, g.Progress); err != nil {
 		return err

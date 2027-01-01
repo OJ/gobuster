@@ -53,3 +53,58 @@ func TestRunReturnsOversizedWordlistLineError(t *testing.T) {
 		t.Fatal("expected an oversized wordlist line error")
 	}
 }
+
+func TestNewGobusterRejectsNonPositiveThreads(t *testing.T) {
+	t.Parallel()
+	for _, threads := range []int{0, -1} {
+		if _, err := NewGobuster(&Options{Threads: threads}, testPlugin{}, NewLogger(false)); err == nil || err.Error() != "threads must be bigger than 0" {
+			t.Errorf("Threads=%d: error = %v, want threads error", threads, err)
+		}
+	}
+	if _, err := NewGobuster(nil, testPlugin{}, NewLogger(false)); err == nil || err.Error() != "please provide valid options" {
+		t.Errorf("nil options: error = %v, want options error", err)
+	}
+}
+
+// Options changed after construction must not hang or panic in Run, and
+// the progress channels must be closed so ranging consumers can finish.
+func TestRunRejectsInvalidMutatedOptions(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		mutate  func(*Gobuster)
+		wantErr string
+	}{
+		{"zero threads", func(g *Gobuster) { g.Opts.Threads = 0 }, "threads must be bigger than 0"},
+		{"negative threads", func(g *Gobuster) { g.Opts.Threads = -1 }, "threads must be bigger than 0"},
+		{"nil options", func(g *Gobuster) { g.Opts = nil }, "please provide valid options"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			g, err := NewGobuster(&Options{Threads: 1}, testPlugin{}, NewLogger(false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.mutate(g)
+			done := make(chan error, 1)
+			go func() {
+				err := g.Run(t.Context())
+				for range g.Progress.ResultChan {
+				}
+				for range g.Progress.ErrorChan {
+				}
+				for range g.Progress.MessageChan {
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Run error = %v, want %q", err, tt.wantErr)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Run or channel consumers hung")
+			}
+		})
+	}
+}

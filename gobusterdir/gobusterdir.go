@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,11 +114,16 @@ func (d *GobusterDir) preRunFailed(pr *libgobuster.Progress, err error) error {
 	return nil
 }
 
+// appendPath appends the suffix to the path of the url, percent-encoded suffixes are kept as is
+func appendPath(u url.URL, suffix string) url.URL {
+	return libgobuster.URLWithPath(u, u.EscapedPath()+suffix, u.Path+suffix)
+}
+
 // PreRun is the pre run implementation of gobusterdir
 func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) error {
 	// add trailing slash
-	if !strings.HasSuffix(d.options.URL.Path, "/") {
-		d.options.URL.Path = fmt.Sprintf("%s/", d.options.URL.Path)
+	if !strings.HasSuffix(d.options.URL.EscapedPath(), "/") {
+		*d.options.URL = appendPath(*d.options.URL, "/")
 	}
 
 	_, _, _, _, err := d.http.Request(ctx, *d.options.URL, libgobuster.RequestOptions{Progress: pr})
@@ -127,12 +133,11 @@ func (d *GobusterDir) PreRun(ctx context.Context, pr *libgobuster.Progress) erro
 		}
 	}
 
-	guid := uuid.New()
-	url := *d.options.URL
-	url.Path = fmt.Sprintf("%s%s", url.Path, guid)
+	guid := uuid.New().String()
 	if d.options.UseSlash {
-		url.Path = fmt.Sprintf("%s/", url.Path)
+		guid = fmt.Sprintf("%s/", guid)
 	}
+	url := appendPath(*d.options.URL, guid)
 
 	wildcardResp, wildcardLength, wildcardHeader, wildcardBody, err := d.http.Request(ctx, url, libgobuster.RequestOptions{ReturnBody: true, AllowPartialBody: true, Progress: pr})
 	if err != nil {
@@ -211,8 +216,7 @@ func (d *GobusterDir) ProcessWord(ctx context.Context, word string, progress *li
 		_, i := utf8.DecodeRuneInString(entity)
 		entity = entity[i:]
 	}
-	url := *d.options.URL
-	url.Path = fmt.Sprintf("%s%s", url.Path, entity)
+	url := appendPath(*d.options.URL, entity)
 
 	// add some debug output
 	if d.globalopts.Debug {

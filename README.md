@@ -364,6 +364,7 @@ _Remember: Always test responsibly and with proper authorization._
 - Fix the wildcard check in `dir` mode, which never triggered without a regex. `--force` now also skips this check
 - Report big or slow files in `dir` and `fuzz` mode instead of treating them as a timeout
 - Fix empty request bodies on retries in `fuzz` mode
+- Do not encode percent-encoded words in the URL path again in `dir` and `fuzz` mode
 - Fix `--local-ip` with IPv4 addresses
 - Respect `--interface`, `--local-ip` and `--tls-renegotiation` in `s3` mode
 - Show file sizes and report unreachable servers in `tftp` mode

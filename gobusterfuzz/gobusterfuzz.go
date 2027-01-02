@@ -71,9 +71,9 @@ func (d *GobusterFuzz) PreRun(_ context.Context, _ *libgobuster.Progress) error 
 // ProcessWord is the process implementation of gobusterfuzz
 func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *libgobuster.Progress) (libgobuster.Result, error) {
 	url := *d.options.URL
+	url = libgobuster.URLWithPath(url, strings.ReplaceAll(url.EscapedPath(), FuzzKeyword, word), strings.ReplaceAll(url.Path, FuzzKeyword, word))
 	url.Fragment = strings.ReplaceAll(url.Fragment, FuzzKeyword, word)
 	url.Host = strings.ReplaceAll(url.Host, FuzzKeyword, word)
-	url.Path = strings.ReplaceAll(url.Path, FuzzKeyword, word)
 	url.Scheme = strings.ReplaceAll(url.Scheme, FuzzKeyword, word)
 
 	query := url.Query()

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,25 @@ import (
 	"strings"
 	"unicode"
 )
+
+// URLWithPath returns the url with the path set to encodedPath, which is sent as is.
+// This way percent-encoded words like %2e%2e are not encoded again to %252e%252e.
+// If encodedPath is not a valid encoded path, the unencoded path is used instead.
+func URLWithPath(u url.URL, encodedPath, path string) url.URL {
+	if decoded, err := url.PathUnescape(encodedPath); err == nil {
+		u.Path = decoded
+		u.RawPath = encodedPath
+		// RawPath is ignored if it contains characters that need to be encoded. The
+		// decoded path would be sent in this case, so only use it if it is kept.
+		if u.EscapedPath() == encodedPath {
+			return u
+		}
+	}
+
+	u.Path = path
+	u.RawPath = ""
+	return u
+}
 
 // Set is a set of Ts
 type Set[T comparable] struct {

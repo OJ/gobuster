@@ -58,3 +58,51 @@ func TestRetrySendsBodyAgain(t *testing.T) {
 		}
 	}
 }
+
+func TestPathEncoding(t *testing.T) {
+	t.Parallel()
+	tt := []struct {
+		name string
+		path string
+		word string
+		want string
+	}{
+		{"plain word", "/cgi-bin/FUZZ", "admin", "/cgi-bin/admin"},
+		{"percent-encoded word", "/cgi-bin/FUZZ", "%2e%2e/%2e%2e/etc/passwd", "/cgi-bin/%2e%2e/%2e%2e/etc/passwd"},
+		{"encoded slash", "/FUZZ/x", "a%2fb", "/a%2fb/x"},
+		{"double encoded word", "/FUZZ", "%252e", "/%252e"},
+		{"encoded base path", "/a%20b/FUZZ", "%2e", "/a%20b/%2e"},
+		{"word with space", "/FUZZ", "a b", "/a%20b"},
+		{"word with question mark", "/FUZZ", "a?b", "/a%3Fb"},
+		{"invalid encoding", "/a%20b/FUZZ", "100%", "/a%20b/100%25"},
+		{"encoded word with space", "/FUZZ", "%2e%2e/a b", "/%252e%252e/a%20b"},
+	}
+	for _, x := range tt {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			got := make(chan string, 1)
+			h := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got <- r.RequestURI
+			}))
+			defer h.Close()
+			u, err := url.Parse(h.URL + x.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			opts := NewOptions()
+			opts.URL = u
+			opts.Timeout = 5 * time.Second
+			d, err := New(&libgobuster.Options{}, opts, libgobuster.NewLogger(false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.ProcessWord(t.Context(), x.word, libgobuster.NewProgress()); err != nil {
+				t.Fatal(err)
+			}
+			if g := <-got; g != x.want {
+				t.Fatalf("expected path %q, got %q", x.want, g)
+			}
+		})
+	}
+}

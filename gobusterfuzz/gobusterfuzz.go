@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strings"
 	"syscall"
@@ -95,7 +96,13 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 	url := *d.options.URL
 	url.Fragment = strings.ReplaceAll(url.Fragment, FuzzKeyword, word)
 	url.Host = strings.ReplaceAll(url.Host, FuzzKeyword, word)
-	url.Path = strings.ReplaceAll(url.Path, FuzzKeyword, word)
+	rawPath := strings.ReplaceAll(url.EscapedPath(), FuzzKeyword, word)
+	if decodedPath, err := neturl.PathUnescape(rawPath); err == nil {
+		url.Path = decodedPath
+		url.RawPath = rawPath
+	} else {
+		url.Path = strings.ReplaceAll(url.Path, FuzzKeyword, word)
+	}
 	url.Scheme = strings.ReplaceAll(url.Scheme, FuzzKeyword, word)
 
 	query := url.Query()

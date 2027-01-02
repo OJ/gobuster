@@ -261,6 +261,14 @@ func SanitizeFilename(filename string) string {
 		return '_'
 	}, filename)
 
+	// Remove trailing dots and spaces before checking Windows reserved names
+	filename = strings.TrimRight(filename, ". ")
+
+	// Ensure filename isn't empty after sanitization
+	if filename == "" {
+		return "unnamed"
+	}
+
 	// Windows reserved names (case-insensitive)
 	reservedNames := []string{
 		"CON", "PRN", "AUX", "NUL",
@@ -268,21 +276,14 @@ func SanitizeFilename(filename string) string {
 		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 	}
 
-	// Check if filename (without extension) is a reserved name
-	nameOnly := strings.TrimSuffix(filename, filepath.Ext(filename))
+	// Check if filename (before the first dot, ignoring trailing spaces) is a reserved name
+	base, _, _ := strings.Cut(filename, ".")
+	nameOnly := strings.TrimRight(base, " ")
 	for _, reserved := range reservedNames {
 		if strings.EqualFold(nameOnly, reserved) {
 			filename = "_" + filename
 			break
 		}
-	}
-
-	// Remove trailing dots and spaces (Windows requirement)
-	filename = strings.TrimRight(filename, ". ")
-
-	// Ensure filename isn't empty after sanitization
-	if filename == "" {
-		filename = "unnamed"
 	}
 
 	filename = filepath.Base(filename)

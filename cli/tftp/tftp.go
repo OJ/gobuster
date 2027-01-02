@@ -2,7 +2,6 @@ package tftp
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	internalcli "github.com/OJ/gobuster/v3/cli"
@@ -34,10 +33,7 @@ func getFlags() []cli.Flag {
 func run(c *cli.Context) error {
 	pluginOpts := gobustertftp.NewOptions()
 
-	pluginOpts.Server = c.String("server")
-	if !strings.Contains(pluginOpts.Server, ":") {
-		pluginOpts.Server = fmt.Sprintf("%s:69", pluginOpts.Server)
-	}
+	pluginOpts.Server = libgobuster.AddDefaultPort(c.String("server"), "69")
 
 	pluginOpts.Timeout = c.Duration("timeout")
 

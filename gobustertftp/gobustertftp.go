@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"text/tabwriter"
 
@@ -51,6 +52,15 @@ func (d *GobusterTFTP) PreRun(_ context.Context, _ *libgobuster.Progress) error 
 	return nil
 }
 
+var errAbortTransfer = errors.New("transfer aborted")
+
+// abortWriter aborts a transfer on the first write
+type abortWriter struct{}
+
+func (abortWriter) Write(_ []byte) (int, error) {
+	return 0, errAbortTransfer
+}
+
 // ProcessWord is the process implementation of gobustertftp
 func (d *GobusterTFTP) ProcessWord(_ context.Context, word string, progress *libgobuster.Progress) (libgobuster.Result, error) {
 	// add some debug output
@@ -66,10 +76,15 @@ func (d *GobusterTFTP) ProcessWord(_ context.Context, word string, progress *lib
 		return nil, err
 	}
 	c.SetTimeout(d.options.Timeout)
+	c.RequestTSize(true)
 	wt, err := c.Receive(word, "octet")
 	if err != nil {
-		// file not found
-		return nil, nil // nolint:nilerr,nilnil
+		if _, ok := errors.AsType[net.Error](err); ok {
+			// the server did not answer
+			return nil, fmt.Errorf("no response from server: %w", err)
+		}
+		// the server answered with an error, so the file was not found
+		return nil, nil // nolint:nilnil
 	}
 	result := Result{
 		Filename: word,
@@ -81,6 +96,9 @@ func (d *GobusterTFTP) ProcessWord(_ context.Context, word string, progress *lib
 	if n, ok := wt2.Size(); ok {
 		result.Size = n
 	}
+	// We are not interested in the content. The library only closes the socket once the
+	// transfer ends, so abort it. This needs to be done after getting the size.
+	_, _ = wt.WriteTo(abortWriter{})
 	return result, nil
 }
 

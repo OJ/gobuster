@@ -6,11 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 
 	"github.com/OJ/gobuster/v3/libgobuster"
@@ -51,28 +50,7 @@ func New(globalopts *libgobuster.Options, opts *OptionsFuzz, logger *libgobuster
 		globalopts: globalopts,
 	}
 
-	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:           opts.Proxy,
-		Timeout:         opts.Timeout,
-		UserAgent:       opts.UserAgent,
-		NoTLSValidation: opts.NoTLSValidation,
-		RetryOnTimeout:  opts.RetryOnTimeout,
-		RetryAttempts:   opts.RetryAttempts,
-		TLSCertificate:  opts.TLSCertificate,
-	}
-
-	httpOpts := libgobuster.HTTPOptions{
-		BasicHTTPOptions:      basicOptions,
-		FollowRedirect:        opts.FollowRedirect,
-		Username:              opts.Username,
-		Password:              opts.Password,
-		Headers:               opts.Headers,
-		NoCanonicalizeHeaders: opts.NoCanonicalizeHeaders,
-		Cookies:               opts.Cookies,
-		Method:                opts.Method,
-	}
-
-	h, err := libgobuster.NewHTTPClient(&httpOpts, logger)
+	h, err := libgobuster.NewHTTPClient(&opts.HTTPOptions, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +71,9 @@ func (d *GobusterFuzz) PreRun(_ context.Context, _ *libgobuster.Progress) error 
 // ProcessWord is the process implementation of gobusterfuzz
 func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *libgobuster.Progress) (libgobuster.Result, error) {
 	url := *d.options.URL
+	url = libgobuster.URLWithPath(url, strings.ReplaceAll(url.EscapedPath(), FuzzKeyword, word), strings.ReplaceAll(url.Path, FuzzKeyword, word))
 	url.Fragment = strings.ReplaceAll(url.Fragment, FuzzKeyword, word)
 	url.Host = strings.ReplaceAll(url.Host, FuzzKeyword, word)
-	url.Path = strings.ReplaceAll(url.Path, FuzzKeyword, word)
 	url.Scheme = strings.ReplaceAll(url.Scheme, FuzzKeyword, word)
 
 	query := url.Query()
@@ -109,7 +87,7 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 	}
 	url.RawQuery = query.Encode()
 
-	requestOptions := libgobuster.RequestOptions{}
+	requestOptions := libgobuster.RequestOptions{Progress: progress}
 
 	if len(d.options.Headers) > 0 {
 		requestOptions.ModifiedHeaders = make([]libgobuster.HTTPHeader, len(d.options.Headers))
@@ -139,6 +117,11 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 		requestOptions.UpdatedBasicAuthPassword = strings.ReplaceAll(d.options.Password, FuzzKeyword, word)
 	}
 
+	if d.options.BodyOutputDir != "" {
+		requestOptions.ReturnBody = true
+		requestOptions.AllowPartialBody = true
+	}
+
 	// add some debug output
 	if d.globalopts.Debug {
 		progress.MessageChan <- libgobuster.Message{
@@ -147,42 +130,21 @@ func (d *GobusterFuzz) ProcessWord(ctx context.Context, word string, progress *l
 		}
 	}
 
-	tries := 1
-	if d.options.RetryOnTimeout && d.options.RetryAttempts > 0 {
-		// add it so it will be the overall max requests
-		tries += d.options.RetryAttempts
+	statusCode, size, responseHeaders, body, err := d.http.RequestWithRetry(ctx, url, requestOptions)
+	if err != nil {
+		return nil, err
 	}
 
-	var statusCode int
-	var size int64
-	var responseHeaders http.Header
-	for i := 1; i <= tries; i++ {
-		var err error
-		statusCode, size, responseHeaders, _, err = d.http.Request(ctx, url, requestOptions)
+	if d.options.BodyOutputDir != "" && body != nil {
+		fname := libgobuster.SanitizeFilename(fmt.Sprintf("%s_%d.html", strings.Trim(word, "/"), statusCode))
+		fpath := filepath.Join(d.options.BodyOutputDir, fname)
+		err := os.WriteFile(fpath, body, 0o600) // nolint:gosec
 		if err != nil {
-			// check if it's a timeout and if we should try again and try again
-			// otherwise the timeout error is raised
-			switch {
-			case os.IsTimeout(err) && i != tries:
-				continue
-			case strings.Contains(err.Error(), "invalid control character in URL"):
-				// put error in error chan, so it's printed out and ignore it
-				// so gobuster will not quit
-				progress.ErrorChan <- err
-				continue
-			default:
-				switch {
-				case errors.Is(err, io.EOF):
-					return nil, libgobuster.ErrEOF
-				case os.IsTimeout(err):
-					return nil, libgobuster.ErrTimeout
-				case errors.Is(err, syscall.ECONNREFUSED):
-					return nil, libgobuster.ErrConnectionRefused
-				}
-				return nil, err
+			progress.MessageChan <- libgobuster.Message{
+				Level:   libgobuster.LevelError,
+				Message: fmt.Sprintf("Could not write body to file %s: %v", fpath, err),
 			}
 		}
-		break
 	}
 
 	if statusCode != 0 {
@@ -306,6 +268,12 @@ func (d *GobusterFuzz) GetConfigString() (string, error) {
 
 	if o.FollowRedirect {
 		if _, err := fmt.Fprintf(tw, "[+] Follow Redirect:\ttrue\n"); err != nil {
+			return "", err
+		}
+	}
+
+	if o.RateLimitSleep > 0 {
+		if _, err := fmt.Fprintf(tw, "[+] Rate limit sleep:\t%s\n", o.RateLimitSleep); err != nil {
 			return "", err
 		}
 	}

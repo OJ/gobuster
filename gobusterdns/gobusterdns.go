@@ -35,11 +35,9 @@ type GobusterDNS struct {
 }
 
 func newCustomDialer(server string, protocol string) func(ctx context.Context, network, address string) (net.Conn, error) {
+	server = libgobuster.AddDefaultPort(server, "53")
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		d := net.Dialer{}
-		if !strings.Contains(server, ":") {
-			server = fmt.Sprintf("%s:53", server)
-		}
 		return d.DialContext(ctx, protocol, server)
 	}
 }
@@ -137,16 +135,16 @@ func (d *GobusterDNS) ProcessWord(ctx context.Context, word string, progress *li
 	if !d.isWildcard || !d.wildcardIps.ContainsAny(ips) {
 		result := Result{
 			Subdomain: strings.TrimSuffix(subdomain, "."),
-		}
 
-		result.IPs = ips
+			IPs: ips,
+		}
 		if d.options.CheckCNAME {
 			cname, err := d.dnsLookupCname(ctx, subdomain)
 			if err == nil {
 				result.CNAME = cname
 			} else {
 				var wErr *net.DNSError
-				if !errors.As(err, &wErr) && !wErr.IsNotFound {
+				if !errors.As(err, &wErr) || !wErr.IsNotFound {
 					// host not found is the expected error here, send all other errors to the error channel
 					progress.ErrorChan <- err
 				}

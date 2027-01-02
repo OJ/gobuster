@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,12 @@ import (
 
 func httpServer(b *testing.B, content string) *httptest.Server {
 	b.Helper()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// only the wordlist entries exist, otherwise the wildcard check fails
+		if strings.Contains(r.URL.Path, "-") {
+			http.NotFound(w, r)
+			return
+		}
 		if _, err := fmt.Fprint(w, content); err != nil {
 			b.Fatalf("%v", err)
 		}
@@ -72,7 +78,7 @@ func BenchmarkDirMode(b *testing.B) {
 	oldStdout := os.Stdout
 	oldStderr := os.Stderr
 	defer func(out, err *os.File) { os.Stdout = out; os.Stderr = err }(oldStdout, oldStderr)
-	devnull, err := os.Open(os.DevNull)
+	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
 		b.Fatalf("could not get devnull %v", err)
 	}

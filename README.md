@@ -129,6 +129,13 @@ gobuster dir -u https://example.com -w wordlist.txt -l
 
 # Filter by status codes
 gobuster dir -u https://example.com -w wordlist.txt -s 200,301,302
+
+# Filter using a regex against the response body
+# This can be handy for websites that return status code 200 for everything, but the html contains an error message
+gobuster dir -u https://example.com -w wordlist.txt -re "error\shello"
+
+# Filter using a regex but inverted against the response body
+gobuster dir -u https://example.com -w wordlist.txt -rei "(?i)\berror\b"
 ```
 
 #### 🔍 DNS Mode (`dns`)
@@ -322,6 +329,9 @@ gobuster gcs -w company-names.txt -v
 # Save results to file
 gobuster dir -u https://example.com -w wordlist.txt -o results.txt
 
+# Resume an interrupted run, new results are appended to the output file
+gobuster dir -u https://example.com -w wordlist.txt -o results.txt --wordlist-offset 1000
+
 # Use quiet mode for clean output
 gobuster dir -u https://example.com -w wordlist.txt -q
 ```
@@ -341,6 +351,29 @@ gobuster dir -u https://example.com -w wordlist.txt -q
 _Remember: Always test responsibly and with proper authorization._
 
 # Changes
+
+<details>
+
+<summary>3.8.3</summary>
+
+## 3.8.3
+
+- Add option to filter body by regex
+- Add option to save response bodies
+- Allow comma in Header values passed via the CLI
+- Fix the wildcard check in `dir` mode, which never triggered without a regex. `--force` now also skips this check
+- Report big or slow files in `dir` and `fuzz` mode instead of treating them as a timeout
+- Fix empty request bodies on retries in `fuzz` mode
+- Do not encode percent-encoded words in the URL path again in `dir` and `fuzz` mode
+- Fix `--local-ip` with IPv4 addresses
+- Respect `--interface`, `--local-ip` and `--tls-renegotiation` in `s3` mode
+- Show file sizes and report unreachable servers in `tftp` mode
+- Support IPv6 addresses without a port for `--resolver` and the TFTP `--server`
+- `--status-codes` can be used without disabling the default `--status-codes-blacklist`
+- Stop gracefully on Ctrl+C and print the `--wordlist-offset` needed to resume
+- Append to the output file instead of overwriting it if `--wordlist-offset` is used
+
+</details>
 
 <details>
 

@@ -7,13 +7,10 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 
 	"github.com/OJ/gobuster/v3/libgobuster"
@@ -42,18 +39,8 @@ func New(globalopts *libgobuster.Options, opts *OptionsS3, logger *libgobuster.L
 		globalopts: globalopts,
 	}
 
-	basicOptions := libgobuster.BasicHTTPOptions{
-		Proxy:           opts.Proxy,
-		Timeout:         opts.Timeout,
-		UserAgent:       opts.UserAgent,
-		NoTLSValidation: opts.NoTLSValidation,
-		RetryOnTimeout:  opts.RetryOnTimeout,
-		RetryAttempts:   opts.RetryAttempts,
-		TLSCertificate:  opts.TLSCertificate,
-	}
-
 	httpOpts := libgobuster.HTTPOptions{
-		BasicHTTPOptions: basicOptions,
+		BasicHTTPOptions: opts.BasicHTTPOptions,
 		// needed so we can list bucket contents
 		FollowRedirect: true,
 	}
@@ -99,40 +86,9 @@ func (s *GobusterS3) ProcessWord(ctx context.Context, word string, progress *lib
 		}
 	}
 
-	tries := 1
-	if s.options.RetryOnTimeout && s.options.RetryAttempts > 0 {
-		// add it so it will be the overall max requests
-		tries += s.options.RetryAttempts
-	}
-
-	var statusCode int
-	var body []byte
-	for i := 1; i <= tries; i++ {
-		var err error
-		statusCode, _, _, body, err = s.http.Request(ctx, *u, libgobuster.RequestOptions{ReturnBody: true})
-		if err != nil {
-			// check if it's a timeout and if we should try again and try again
-			// otherwise the timeout error is raised
-			if os.IsTimeout(err) && i != tries {
-				continue
-			} else if strings.Contains(err.Error(), "invalid control character in URL") {
-				// put error in error chan, so it's printed out and ignore it
-				// so gobuster will not quit
-				progress.ErrorChan <- err
-				continue
-			}
-
-			switch {
-			case errors.Is(err, io.EOF):
-				return nil, libgobuster.ErrEOF
-			case os.IsTimeout(err):
-				return nil, libgobuster.ErrTimeout
-			case errors.Is(err, syscall.ECONNREFUSED):
-				return nil, libgobuster.ErrConnectionRefused
-			}
-			return nil, err
-		}
-		break
+	statusCode, _, _, body, err := s.http.RequestWithRetry(ctx, *u, libgobuster.RequestOptions{ReturnBody: true, Progress: progress})
+	if err != nil {
+		return nil, err
 	}
 
 	if statusCode == 0 || body == nil {

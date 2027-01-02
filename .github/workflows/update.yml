@@ -7,18 +7,21 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update-dependencies:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: dev
+          # the tests run updated third party code, so do not expose the token to it
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: "stable"
 
@@ -27,8 +30,32 @@ jobs:
           go get -u ./...
           go mod tidy
 
-      - name: Commit and push changes
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "chore: update dependencies [automated]"
-          branch: dev
+      # pull requests created with the GITHUB_TOKEN do not trigger other
+      # workflows so the tests need to run here
+      - name: Test
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      # needs "Allow GitHub Actions to create and approve pull requests"
+      # to be enabled in the repository settings
+      - name: Create pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: automated/update-dependencies
+        run: |
+          if git diff --quiet; then
+            echo "no updates available"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -am "chore: update dependencies [automated]"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --base dev --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base dev --head "$BRANCH" \
+              --title "chore: update dependencies [automated]" \
+              --body "Automated dependency update. Vet and tests passed in the update workflow."
+          fi

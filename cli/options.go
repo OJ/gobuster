@@ -30,9 +30,9 @@ func BasicHTTPOptions() []cli.Flag {
 		&cli.BoolFlag{Name: "no-tls-validation", Aliases: []string{"k"}, Value: false, Usage: "Skip TLS certificate verification"},
 		&cli.BoolFlag{Name: "retry", Value: false, Usage: "Should retry on request timeout"},
 		&cli.IntFlag{Name: "retry-attempts", Aliases: []string{"ra"}, Value: 3, Usage: "Times to retry on request timeout"},
-		&cli.StringFlag{Name: "client-cert-pem", Aliases: []string{"ccp"}, Usage: "public key in PEM format for optional TLS client certificates]"},
+		&cli.StringFlag{Name: "client-cert-pem", Aliases: []string{"ccp"}, Usage: "public key in PEM format for optional TLS client certificates"},
 		&cli.StringFlag{Name: "client-cert-pem-key", Aliases: []string{"ccpk"}, Usage: "private key in PEM format for optional TLS client certificates (this key needs to have no password)"},
-		&cli.StringFlag{Name: "client-cert-p12", Aliases: []string{"ccp12"}, Usage: "a p12 file to use for options TLS client certificates"},
+		&cli.StringFlag{Name: "client-cert-p12", Aliases: []string{"ccp12"}, Usage: "a p12 file to use for optional TLS client certificates"},
 		&cli.StringFlag{Name: "client-cert-p12-password", Aliases: []string{"ccp12p"}, Usage: "the password to the p12 file"},
 		&cli.BoolFlag{Name: "tls-renegotiation", Value: false, Usage: "Enable TLS renegotiation"},
 		&cli.StringFlag{Name: "interface", Aliases: []string{"iface"}, Usage: "specify network interface to use. Can't be used with local-ip"},
@@ -103,15 +103,13 @@ func ParseBasicHTTPOptions(c *cli.Context) (libgobuster.BasicHTTPOptions, error)
 		}
 		opts.LocalAddr = a
 	case localIP != "":
-		if !strings.Contains(localIP, ":") {
-			localIP = fmt.Sprintf("%s:0", localIP)
-		}
 		a, err := net.ResolveIPAddr("ip", localIP)
 		if err != nil {
 			return opts, err
 		}
 		localTCPAddr := net.TCPAddr{
-			IP: a.IP,
+			IP:   a.IP,
+			Zone: a.Zone,
 		}
 		opts.LocalAddr = &localTCPAddr
 	}
@@ -129,7 +127,8 @@ func CommonHTTPOptions() []cli.Flag {
 		&cli.BoolFlag{Name: "follow-redirect", Aliases: []string{"r"}, Value: false, Usage: "Follow redirects"},
 		&cli.StringSliceFlag{Name: "headers", Aliases: []string{"H"}, Usage: "Specify HTTP headers, -H 'Header1: val1' -H 'Header2: val2'"},
 		&cli.BoolFlag{Name: "no-canonicalize-headers", Aliases: []string{"nch"}, Value: false, Usage: "Do not canonicalize HTTP header names. If set header names are sent as is"},
-		&cli.StringFlag{Name: "method", Aliases: []string{"m"}, Value: "GET", Usage: "the password to the p12 file"},
+		&cli.StringFlag{Name: "method", Aliases: []string{"m"}, Value: "GET", Usage: "Specify HTTP method"},
+		&cli.StringFlag{Name: "body-output-dir", Usage: "Directory to store response bodies"},
 	}...)
 	flags = append(flags, BasicHTTPOptions()...)
 	return flags
@@ -144,7 +143,8 @@ func ParseCommonHTTPOptions(c *cli.Context) (libgobuster.HTTPOptions, error) {
 	opts.BasicHTTPOptions = basic
 
 	urlInput := c.String("url")
-	if !strings.HasPrefix(urlInput, "http") {
+	schemeEnd := strings.Index(urlInput, "://")
+	if schemeEnd <= 0 || strings.ContainsAny(urlInput[:schemeEnd], "/?#") {
 		// check to see if a port was specified
 		re := regexp.MustCompile(`^[^/]+:(\d+)`)
 		match := re.FindStringSubmatch(urlInput)
@@ -209,7 +209,31 @@ func ParseCommonHTTPOptions(c *cli.Context) (libgobuster.HTTPOptions, error) {
 		opts.Headers = append(opts.Headers, header)
 	}
 
+	if c.IsSet("body-output-dir") {
+		opts.BodyOutputDir = c.String("body-output-dir")
+		err = os.MkdirAll(opts.BodyOutputDir, 0o755)
+		if err != nil {
+			return opts, fmt.Errorf("could not create body output dir %q: %w", opts.BodyOutputDir, err)
+		}
+	}
+
 	return opts, nil
+}
+
+// RateLimitOptions returns the flags to handle 429 Too Many Requests responses
+func RateLimitOptions() []cli.Flag {
+	return []cli.Flag{
+		&cli.DurationFlag{Name: "rate-limit-sleep", Aliases: []string{"rls"}, Usage: "Pause all threads for this duration when a 429 (Too Many Requests) is received (e.g. 30s). The rate limited request is retried after the pause until the 429 is gone, then all threads continue. Disabled if not set"},
+	}
+}
+
+// ParseRateLimitOptions parses the flags returned by RateLimitOptions
+func ParseRateLimitOptions(c *cli.Context) (time.Duration, error) {
+	sleep := c.Duration("rate-limit-sleep")
+	if sleep < 0 {
+		return 0, errors.New("rate-limit-sleep must be bigger or equal to 0")
+	}
+	return sleep, nil
 }
 
 func GlobalOptions() []cli.Flag {
@@ -217,7 +241,7 @@ func GlobalOptions() []cli.Flag {
 		&cli.StringFlag{Name: "wordlist", Aliases: []string{"w"}, Usage: "Path to the wordlist. Set to - to use STDIN.", Required: true},
 		&cli.DurationFlag{Name: "delay", Aliases: []string{"d"}, Usage: "Time each thread waits between requests (e.g. 1500ms)"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 10, Usage: "Number of concurrent threads"},
-		&cli.IntFlag{Name: "wordlist-offset", Aliases: []string{"wo"}, Value: 0, Usage: "Resume from a given position in the wordlist"},
+		&cli.IntFlag{Name: "wordlist-offset", Aliases: []string{"wo"}, Value: 0, Usage: "Resume from a given position in the wordlist. If an output file is set, results are appended to it"},
 		&cli.StringFlag{Name: "output", Aliases: []string{"o"}, Usage: "Output file to write results to (defaults to stdout)"},
 		&cli.BoolFlag{Name: "quiet", Aliases: []string{"q"}, Value: false, Usage: "Don't print the banner and other noise"},
 		&cli.BoolFlag{Name: "no-progress", Aliases: []string{"np"}, Value: false, Usage: "Don't display progress"},
@@ -241,6 +265,9 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 	opts.Delay = c.Duration("delay")
 	opts.Threads = c.Int("threads")
+	if opts.Threads <= 0 {
+		return opts, errors.New("threads must be bigger than 0")
+	}
 	opts.WordlistOffset = c.Int("wordlist-offset")
 	if opts.Wordlist == "-" && opts.WordlistOffset > 0 {
 		return opts, errors.New("wordlist-offset is not supported when reading from STDIN")
@@ -274,7 +301,7 @@ func ParseGlobalOptions(c *cli.Context) (libgobuster.Options, error) {
 
 	opts.DiscoverPatternFile = c.String("discover-pattern")
 	if opts.DiscoverPatternFile != "" {
-		if _, err := os.Stat(opts.PatternFile); os.IsNotExist(err) {
+		if _, err := os.Stat(opts.DiscoverPatternFile); os.IsNotExist(err) {
 			return opts, fmt.Errorf("discover pattern file %q does not exist: %w", opts.DiscoverPatternFile, err)
 		}
 		discoverPatternFile, err := os.Open(opts.DiscoverPatternFile)

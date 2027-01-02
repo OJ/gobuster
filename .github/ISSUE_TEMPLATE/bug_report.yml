@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a problem with gobuster
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search the existing issues and try the latest release first.
+        Remove sensitive targets, credentials and cookies from everything you post here.
+  - type: textarea
+    id: description
+    attributes:
+      label: What is the problem?
+      description: A short description of what happens and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command to reproduce
+      description: The full gobuster command. If the wordlist matters, include the relevant entries.
+      placeholder: gobuster dir -u https://example.com -w wordlist.txt
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The output of the command, ideally run with `--debug`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Gobuster version
+      description: The output of `gobuster --version`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and installation method
+      placeholder: Ubuntu 24.04, release binary
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Anything else that helps, such as proxies or how the target server responds.

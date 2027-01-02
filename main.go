@@ -15,15 +15,9 @@ import (
 	"github.com/OJ/gobuster/v3/cli/vhost"
 	"github.com/OJ/gobuster/v3/libgobuster"
 	"github.com/urfave/cli/v2"
-
-	"go.uber.org/automaxprocs/maxprocs"
 )
 
 func main() {
-	if _, err := maxprocs.Set(); err != nil {
-		fmt.Printf("Error on gomaxprocs: %v\n", err) // nolint forbidigo
-	}
-
 	cli.VersionPrinter = func(_ *cli.Context) {
 		fmt.Printf("gobuster version %s\n", libgobuster.VERSION) // nolint:forbidigo
 		if info, ok := debug.ReadBuildInfo(); ok {
@@ -54,6 +48,7 @@ func main() {
 			s3.Command(),
 			gcs.Command(),
 		},
+		DisableSliceFlagSeparator: true, // needed so we can specify ',' in slice flags. Otherwise urfave/cli splits on ','
 	}
 
 	err := app.Run(os.Args)
